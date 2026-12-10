@@ -660,6 +660,70 @@ impl CpModelBuilder {
             exprs: exprs.into_iter().map(|e| e.into().into()).collect(),
         }))
     }
+
+    /// Adds an automaton constraint on a sequence of affine expressions.
+    ///
+    /// This constraint forces the sequence of `exprs` to be accepted by the
+    /// deterministic finite automaton defined by `starting_state`,
+    /// `final_states`, and `transitions` (see [AutomatonTransition]).
+    ///
+    /// Each element of `exprs` must be an affine expression (`a * var + b`,
+    /// which includes any [IntVar] or [BoolVar]). States are non-negative
+    /// integers (prefer dense values in `[0, num_states)`). No two outgoing
+    /// transitions from the same state can share the same label.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// # use cp_sat::builder::{AutomatonTransition, CpModelBuilder};
+    /// # use cp_sat::proto::CpSolverStatus;
+    /// let mut model = CpModelBuilder::default();
+    /// // Sequence of 3 binary variables that must match the pattern [1, 0, 1].
+    /// let vars: Vec<_> = (0..3).map(|_| model.new_bool_var()).collect();
+    /// model.add_automaton(
+    ///     vars.iter().copied(),
+    ///     0,
+    ///     [3],
+    ///     [
+    ///         AutomatonTransition { tail: 0, label: 1, head: 1 },
+    ///         AutomatonTransition { tail: 1, label: 0, head: 2 },
+    ///         AutomatonTransition { tail: 2, label: 1, head: 3 },
+    ///     ],
+    /// );
+    /// let response = model.solve();
+    /// assert_eq!(response.status(), CpSolverStatus::Optimal);
+    /// assert!(vars[0].solution_value(&response));
+    /// assert!(!vars[1].solution_value(&response));
+    /// assert!(vars[2].solution_value(&response));
+    /// ```
+    pub fn add_automaton(
+        &mut self,
+        exprs: impl IntoIterator<Item = impl Into<LinearExpr>>,
+        starting_state: i64,
+        final_states: impl IntoIterator<Item = i64>,
+        transitions: impl IntoIterator<Item = AutomatonTransition>,
+    ) -> Constraint {
+        let transitions = transitions.into_iter();
+        let (lower, _) = transitions.size_hint();
+        let mut transition_tail = Vec::with_capacity(lower);
+        let mut transition_head = Vec::with_capacity(lower);
+        let mut transition_label = Vec::with_capacity(lower);
+        for transition in transitions {
+            transition_tail.push(transition.tail);
+            transition_head.push(transition.head);
+            transition_label.push(transition.label);
+        }
+        self.add_cst(CstEnum::Automaton(proto::AutomatonConstraintProto {
+            starting_state,
+            final_states: final_states.into_iter().collect(),
+            transition_tail,
+            transition_head,
+            transition_label,
+            vars: vec![],
+            exprs: exprs.into_iter().map(|e| e.into().into()).collect(),
+        }))
+    }
+
     fn add_cst(&mut self, cst: CstEnum) -> Constraint {
         let index = self.proto.constraints.len();
         self.proto.constraints.push(proto::ConstraintProto {
@@ -948,6 +1012,18 @@ impl IntVar {
 /// Constraint identifier.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Constraint(usize);
+
+/// A transition in an automaton constraint, moving from `tail` to `head`
+/// when the corresponding expression takes the value `label`.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct AutomatonTransition {
+    /// The source state of the transition.
+    pub tail: i64,
+    /// The expression value that triggers the transition.
+    pub label: i64,
+    /// The destination state of the transition.
+    pub head: i64,
+}
 
 /// A linear expression, used in several places in the
 /// [builder][CpModelBuilder].
