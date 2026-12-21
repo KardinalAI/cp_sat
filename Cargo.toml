@@ -13,6 +13,10 @@ readme = "README.md"
 [workspace]
 resolver = "2"
 
+[features]
+default = []
+download-ortools = []
+
 [dependencies]
 bytes = "1.10.0"
 env_logger = "0.11.6"

@@ -484,10 +484,10 @@
           "REPO_MAPPING:rules_rust+,rules_rust rules_rust+",
           "REPO_MAPPING:rules_rust+,cargo_bazel_aarch64-apple-darwin rules_rust++cu+cargo_bazel_aarch64-apple-darwin",
           "FILE:@@//Cargo.lock 73d681f58b02061fc6debcb11fb580586b19ab00710e382cdfde8aa7207a993a",
-          "FILE:@@//Cargo.toml 9d09dc4cc4b84cbaa33a34254bf320ed56fb099a01b8a7468b3d3a39c279874b",
+          "FILE:@@//Cargo.toml 13f918889ab6981589b7b1d0a6b2b42af382362c727db454588d750a4de6d51f",
           "REPO_MAPPING:rules_rust+,rules_rust_versions rules_rust++rust+rules_rust_versions",
           "FILE:@@rules_rust++rust+rules_rust_versions//versions.json e1bd4d4e3650e7d6956d60d82352ae3eb619e48d39437c4734df5e6b6e8e55e6",
-          "FILE:@@//cargo-bazel.lock.json 87932ebfacfa1b02cdacf496d048eb4d5864e9b5ceabdf2026c8d9a29b9339d9",
+          "FILE:@@//cargo-bazel.lock.json f8b7007c287d536ef80e0334f81ed5679e8c043a78796a6e80850c49b2be1973",
           "REPO_MAPPING:rules_rust+,rust_macos_aarch64__stable__cargo rules_rust++rust+rust_macos_aarch64__stable__cargo",
           "FILE:@@//cxxbridge-bazel.lock.json 19383b782efcd865e4157adfb2368ea3f91d76e3f23e414b0414cb4541850df6"
         ],
@@ -2958,7 +2958,7 @@
   },
   "facts": {
     "@@rules_rust+//crate_universe:extensions.bzl%crate": {
-      "crate_index lockfile checksum": "21924fdcbac1b155c6cd0b5d396f52cdf767f43fe1d28091cafd71744fc7d90d",
+      "crate_index lockfile checksum": "b9dfdbf4139f24d14783fbfbcffa88080e872d6e11b9e23d8f3d56a0d916d063",
       "cxxbridge_crates lockfile checksum": "69be205a59a7466cd530632a8ba0ad914dc4bc4c23959c7b28e2bf476144d71f"
     },
     "@@rules_rust+//rust:extensions.bzl%rust": {
