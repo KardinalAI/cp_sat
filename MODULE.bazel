@@ -1,18 +1,19 @@
 module(
-  name = "cp_sat",
-  version = "1.0",
+    name = "cp_sat",
+    version = "0.3.3",
 )
 
-bazel_dep(name = "rules_rust", version = "0.57.1")
+# `apple_support` must precede `rules_cc` so its Xcode C++ toolchain is
+# registered first and wins on macOS.
+bazel_dep(name = "apple_support", version = "2.5.2")
+bazel_dep(name = "rules_cc", version = "0.2.17")
+bazel_dep(name = "bazel_skylib", version = "1.8.2")
+bazel_dep(name = "platforms", version = "1.1.0")
+bazel_dep(name = "rules_rust", version = "0.76.1")
 
-rust = use_extension("@rules_rust//rust:extensions.bzl", "rust", dev_dependency = True)
+rust = use_extension("@rules_rust//rust:extensions.bzl", "rust")
 rust.toolchain(
-    edition = "2024",
-    extra_target_triples = [
-        "wasm32-unknown-unknown",
-        "x86_64-unknown-linux-gnu",
-        "aarch64-unknown-linux-gnu",
-    ],
+    edition = "2021",
     versions = [
         "1.85.0",
     ],
@@ -31,34 +32,50 @@ crate.from_cargo(
     ],
 )
 
-# Copy-pasting build script dependencies is needed here as it appears that
-# `from_cargo` bazel_rust rule does not extract the `build-dependencies` from
-# the `Cargo.toml` manifest.
-crate.spec(
-  package = "cxx-build",
-  version = "1.0.142",
+# Expose `cxx`'s C++ runtime (`src/cxx.cc` and `#include "rust/cxx.h"`) as a
+# native Bazel `cc_library` target (`@crate_index//:cxx_cc`) and disable `cxx`'s
+# own `build.rs` so `cxxbridge1` symbols are linked only once.
+crate.annotation(
+    crate = "cxx",
+    additive_build_file_content = """\
+load("@{rules_cc_defs}", "cc_library")
+
+cc_library(
+    name = "cxx_cc",
+    srcs = ["src/cxx.cc"],
+    hdrs = ["include/cxx.h"],
+    include_prefix = "rust",
+    strip_include_prefix = "include",
+    visibility = ["//visibility:public"],
 )
-crate.spec(
-  package = "prost-build",
-  version = "0.13.5",
-)
-crate.spec(
-  package = "prost-types",
-  version = "0.13.5",
-)
-crate.spec(
-  package = "protoc-gen-prost",
-  version = "0.4.0",
-)
-crate.spec(
-  package = "protoc-gen-tonic",
-  version = "0.4.1",
-)
-crate.splicing_config(
+""",
+    extra_aliased_targets = {"cxx_cc": "cxx_cc"},
+    gen_build_script = "off",
+    labels = {
+        "@rules_cc//cc:defs.bzl": "rules_cc_defs",
+    },
     repositories = ["crate_index"],
-    resolver_version = "2",
 )
-use_repo(crate, "crate_index")
+
+# Dedicated tool repository for `cxxbridge-cmd` (exact version match with
+# `cxx = "1.0.142"` in Cargo.toml) so `Cargo.lock` remains pure Cargo.
+crate.from_specs(
+    name = "cxxbridge_crates",
+    lockfile = "//:cxxbridge-bazel.lock.json",
+)
+crate.spec(
+    package = "cxxbridge-cmd",
+    repositories = ["cxxbridge_crates"],
+    version = "=1.0.142",
+)
+crate.annotation(
+    crate = "cxxbridge-cmd",
+    gen_binaries = ["cxxbridge"],
+    repositories = ["cxxbridge_crates"],
+)
+
+use_repo(crate, "crate_index", "cxxbridge_crates")
 
 ortools = use_extension("//:extensions.bzl", "ortools")
+ortools.configure(version = "9.15")
 use_repo(ortools, "ortools-lib")

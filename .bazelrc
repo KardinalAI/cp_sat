@@ -1,0 +1,14 @@
+# Bazel configuration for cp_sat
+common --enable_bzlmod
+
+# Target modern macOS arm64 (avoids legacy 10.11 libc++ deprecation warnings)
+build --macos_minimum_os=15.0
+build --host_macos_minimum_os=15.0
+
+# Prevent Apple strip from corrupting __RUSTC proc-macro dylib metadata on macOS 27.3 arm64
+build --@rules_rust//rust/settings:extra_exec_rustc_flag=-Cstrip=none
+build --@rules_rust//rust/settings:extra_rustc_flag=-Cstrip=none
+
+# Clear diagnostic output on build/test failures
+build --verbose_failures
+test --test_output=errors
