@@ -875,7 +875,7 @@ impl CpModelBuilder {
     }
 
     /// Solves the model with the given
-    /// [params][proto::SatParameters] and registering the [observer] to be called by the solve
+    /// [params][proto::SatParameters] and registering the `observer` to be called by the solve
     /// on every feasible solution found. Returns the corresponding [proto::CpSolverResponse].
     ///
     /// # Example

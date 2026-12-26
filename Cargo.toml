@@ -2,6 +2,7 @@
 name = "cp_sat"
 version = "0.3.3"
 edition = "2021"
+rust-version = "1.101.0"
 description = "Rust bindings to the Google CP-SAT constraint programming solver."
 documentation = "https://docs.rs/cp_sat"
 repository = "https://github.com/KardinalAI/cp_sat"
@@ -17,18 +18,20 @@ resolver = "2"
 default = []
 download-ortools = []
 
+[package.metadata.docs.rs]
+features = []
+targets = ["x86_64-unknown-linux-gnu"]
+
 [dependencies]
 bytes = "1.10.0"
 env_logger = "0.11.6"
-cxx = "1.0.142"
+cxx = "1.0.206"
 log = "0.4.26"
 smallvec = { version = "1.14.0", default-features = false, features = ["union"]}
 prost = "0.13.5"
-tonic = "0.12.3"
 
 [build-dependencies]
-cxx-build = "1.0.142"
+cxx-build = "1.0.206"
 prost-build = { version = "0.13.5" }
 prost-types = "0.13.5"
 protoc-gen-prost = "0.4.0"
-protoc-gen-tonic = "0.4.1"

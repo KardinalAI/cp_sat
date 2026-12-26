@@ -14,9 +14,8 @@ bazel_dep(name = "rules_rust", version = "0.76.1")
 rust = use_extension("@rules_rust//rust:extensions.bzl", "rust")
 rust.toolchain(
     edition = "2021",
-    versions = [
-        "1.85.0",
-    ],
+    file = "//:rust-toolchain.toml",
+    versions = [],
 )
 use_repo(rust, "rust_toolchains")
 
@@ -58,7 +57,7 @@ cc_library(
 )
 
 # Dedicated tool repository for `cxxbridge-cmd` (exact version match with
-# `cxx = "1.0.142"` in Cargo.toml) so `Cargo.lock` remains pure Cargo.
+# `cxx = "1.0.206"` in Cargo.toml) so `Cargo.lock` remains pure Cargo.
 crate.from_specs(
     name = "cxxbridge_crates",
     lockfile = "//:cxxbridge-bazel.lock.json",
@@ -66,7 +65,7 @@ crate.from_specs(
 crate.spec(
     package = "cxxbridge-cmd",
     repositories = ["cxxbridge_crates"],
-    version = "=1.0.142",
+    version = "=1.0.206",
 )
 crate.annotation(
     crate = "cxxbridge-cmd",

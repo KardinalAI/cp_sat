@@ -7,7 +7,8 @@
 //! installation. By default, this crate will use the default C++
 //! compiler, and add `/opt/ortools` in the search path. If you want
 //! to provide your OR-Tools installation directory, you can define
-//! the `ORTOOL_PREFIX` environment variable.
+//! the `ORTOOLS_PREFIX` environment variable (or enable the opt-in
+//! `download-ortools` Cargo feature on supported platforms).
 //!
 //! # Brief overview
 //!
@@ -50,7 +51,7 @@
 pub mod builder;
 
 /// Export of the CP SAT protobufs
-#[allow(missing_docs, rustdoc::broken_intra_doc_links, rustdoc::bare_urls)]
+#[allow(missing_docs, clippy::all, rustdoc::all)]
 pub mod proto {
     include!(concat!(env!("OUT_DIR"), "/operations_research.sat.rs"));
 }
