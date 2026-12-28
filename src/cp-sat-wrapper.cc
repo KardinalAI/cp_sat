@@ -7,6 +7,7 @@
 #include <exception>
 #include <limits>
 #include <mutex>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -94,24 +95,28 @@ rust::Vec<std::uint8_t> cp_sat_solve_with_parameters_and_observer(
     const ObserverContext& observer) {
     const sat::CpModelProto model_proto =
         parse_proto<sat::CpModelProto>(model_buf, "CpModelProto");
+    const std::optional<sat::SatParameters> params = has_params
+        ? std::optional<sat::SatParameters>(
+              parse_proto<sat::SatParameters>(params_buf, "SatParameters"))
+        : std::nullopt;
 
-    sat::Model model;
-    if (has_params) {
-        const sat::SatParameters params =
-            parse_proto<sat::SatParameters>(params_buf, "SatParameters");
-        model.Add(sat::NewSatParameters(params));
-    }
-
-    // External atomic stop flag polled cooperatively by all OR-Tools search workers.
+    // Declared BEFORE `sat::Model model` so C++ reverse destruction runs
+    // `~Model()` while these objects referenced by `TimeLimit` and the
+    // observer lambda are still alive.
     std::atomic<bool> stopped(false);
-    model.GetOrCreate<TimeLimit>()->RegisterExternalBooleanAsLimit(&stopped);
-
     // Protects `scratch_buf`, `callback_exception`, and serializes observer calls
     // across concurrent OR-Tools portfolio/LNS worker threads.
     std::mutex observer_mutex;
     // Reused across all intermediate solutions to avoid per-solution heap churn.
     std::vector<std::uint8_t> scratch_buf;
     std::exception_ptr callback_exception = nullptr;
+
+    sat::Model model;
+    if (params.has_value()) {
+        model.Add(sat::NewSatParameters(*params));
+    }
+    // External atomic stop flag polled cooperatively by all OR-Tools search workers.
+    model.GetOrCreate<TimeLimit>()->RegisterExternalBooleanAsLimit(&stopped);
 
     model.Add(sat::NewFeasibleSolutionObserver([&](const sat::CpSolverResponse& r) {
         std::lock_guard<std::mutex> lock(observer_mutex);
@@ -161,6 +166,10 @@ rust::Vec<std::uint8_t> cp_sat_solve_with_parameters_and_observer(
 
 rust::String cp_sat_model_stats(rust::Slice<const std::uint8_t> model_buf) {
     const sat::CpModelProto model = parse_proto<sat::CpModelProto>(model_buf, "CpModelProto");
+    const std::string err = sat::ValidateCpModel(model);
+    if (!err.empty()) {
+        return rust::String::lossy("Invalid model: " + err);
+    }
     const std::string stats = sat::CpModelStats(model);
     // Use lossy UTF-8 conversion so arbitrary bytes in diagnostic output never throw.
     return rust::String::lossy(stats);
@@ -185,6 +194,10 @@ bool cp_sat_solution_is_feasible(
     rust::Slice<const std::uint8_t> model_buf,
     rust::Slice<const std::int64_t> solution_buf) {
     const sat::CpModelProto model = parse_proto<sat::CpModelProto>(model_buf, "CpModelProto");
+    if (solution_buf.size() != static_cast<std::size_t>(model.variables_size()) ||
+        !sat::ValidateCpModel(model).empty()) {
+        return false;
+    }
     const std::vector<std::int64_t> variable_values(solution_buf.begin(), solution_buf.end());
     return sat::SolutionIsFeasible(model, variable_values);
 }

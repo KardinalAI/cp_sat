@@ -30,8 +30,38 @@ pub struct CpModelBuilder {
 
 impl CpModelBuilder {
     /// Returns the corresponding [proto::CpModelProto].
+    #[must_use]
+    #[inline]
     pub fn proto(&self) -> &proto::CpModelProto {
         &self.proto
+    }
+
+    /// Returns a mutable reference to the underlying [`proto::CpModelProto`].
+    ///
+    /// # Invariants
+    ///
+    /// Modifying `proto.variables` (for example removing, reordering, or altering
+    /// the domains of cached constant variables) or `proto.constraints` directly
+    /// may invalidate existing [`BoolVar`], [`IntVar`], [`IntervalVar`], or
+    /// [`Constraint`] handles and desynchronize the builder's internal constant
+    /// cache. Prefer the typed builder methods when available and call
+    /// [`Self::validate_cp_model`] before solving after manual edits. Note that
+    /// parameter-dependent checks (such as `floating_point_objective` bounds)
+    /// are validated at solve time rather than by [`Self::validate_cp_model`].
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// # use cp_sat::builder::CpModelBuilder;
+    /// let mut model = CpModelBuilder::default();
+    /// model.proto_mut().name = "custom_model".into();
+    /// assert_eq!(model.proto().name, "custom_model");
+    /// assert!(model.validate_cp_model().is_empty());
+    /// ```
+    #[must_use]
+    #[inline]
+    pub fn proto_mut(&mut self) -> &mut proto::CpModelProto {
+        &mut self.proto
     }
 
     /// Creates a new boolean variable, and returns the [BoolVar]
@@ -74,7 +104,8 @@ impl CpModelBuilder {
     /// assert_eq!("x", model.var_name(x));
     /// ```
     pub fn new_bool_var_with_name(&mut self, name: impl Into<String>) -> BoolVar {
-        let index = self.proto.variables.len() as i32;
+        let index = i32::try_from(self.proto.variables.len())
+            .expect("CP-SAT variable index exceeds i32::MAX");
         self.proto.variables.push(proto::IntegerVariableProto {
             name: name.into(),
             domain: vec![0, 1],
@@ -120,7 +151,8 @@ impl CpModelBuilder {
         domain: impl IntoIterator<Item = (i64, i64)>,
         name: impl Into<String>,
     ) -> IntVar {
-        let index = self.proto.variables.len() as i32;
+        let index = i32::try_from(self.proto.variables.len())
+            .expect("CP-SAT variable index exceeds i32::MAX");
         self.proto.variables.push(proto::IntegerVariableProto {
             name: name.into(),
             domain: domain.into_iter().flat_map(|(b, e)| [b, e]).collect(),
@@ -152,7 +184,13 @@ impl CpModelBuilder {
     }
 
     // TODO(MathuxNY-73): Provide an example.
-    /// Creates a new interval variable and returns the [IntervalVar] identifier.
+    /// Creates a new optional interval variable and returns the [IntervalVar] identifier.
+    ///
+    /// When `presence` evaluates to `true`, `start + size == end` is enforced and
+    /// `size` must be `>= 0` (add an explicit `add_ge(size, 0)` constraint with
+    /// [`Self::only_enforce_if`] if `size`'s domain allows negative values).
+    /// When `presence` evaluates to `false`, the interval is ignored by
+    /// scheduling constraints such as [`Self::add_no_overlap`].
     pub fn new_optional_interval(
             &mut self,
             start: impl Into<LinearExpr>,
@@ -163,7 +201,7 @@ impl CpModelBuilder {
         let end = end.into();
         let size = size.into();
         let eq_cst = self.add_eq(start.clone() + size.clone(), end.clone());
-        self.add_cst_enforcement(eq_cst, [presence.0 as usize]);
+        self.only_enforce_if(eq_cst, [presence]);
 
         let interval_cst = self.add_cst(CstEnum::Interval(
             proto::IntervalConstraintProto {
@@ -171,11 +209,12 @@ impl CpModelBuilder {
                 end: Some(end.into()),
                 size: Some(size.into())
             }));
-        IntervalVar(interval_cst.0 as i32)
+        self.only_enforce_if(interval_cst, [presence]);
+        IntervalVar::from(interval_cst)
     }
 
     // TODO(MathuxNY-73): Provide an example.
-    /// Creates a new interval variable and returns the [IntervalVar] identifier.
+    /// Creates a new optional fixed-size interval variable and returns the [IntervalVar] identifier.
     pub fn new_optional_fixed_size_interval(
             &mut self,
             start: impl Into<LinearExpr>,
@@ -188,12 +227,16 @@ impl CpModelBuilder {
                 end: Some((start + size).into()),
                 size: Some(LinearExpr::from(size).into())
             }));
-        let interval_cst =
-            self.add_cst_enforcement(interval_cst, [presence.0 as usize]);
-        IntervalVar(interval_cst.0 as i32)
+        self.only_enforce_if(interval_cst, [presence]);
+        IntervalVar::from(interval_cst)
     }
 
     /// Returns the name of a variable, empty string if not setted.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `var` is a negated literal (e.g. `IntVar::from(!b)` where
+    /// `b.is_negated()` is `true`) or refers to an out-of-range variable index.
     ///
     /// # Example
     ///
@@ -205,11 +248,19 @@ impl CpModelBuilder {
     /// let y = model.new_int_var([(0, 2)]);
     /// assert_eq!("", model.var_name(y));
     /// ```
+    #[track_caller]
     pub fn var_name(&self, var: impl Into<IntVar>) -> &str {
-        &self.proto.variables[var.into().0 as usize].name
+        let idx = usize::try_from(var.into().0)
+            .expect("cannot access variable name of a negated literal");
+        &self.proto.variables[idx].name
     }
 
     /// Sets the variable name.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `var` is a negated literal (e.g. `IntVar::from(!b)` where
+    /// `b.is_negated()` is `true`) or refers to an out-of-range variable index.
     ///
     /// # Example
     ///
@@ -220,11 +271,19 @@ impl CpModelBuilder {
     /// model.set_var_name(x, "x");
     /// assert_eq!("x", model.var_name(x));
     /// ```
+    #[track_caller]
     pub fn set_var_name(&mut self, var: impl Into<IntVar>, name: &str) {
-        self.proto.variables[var.into().0 as usize].name = name.into();
+        let idx = usize::try_from(var.into().0)
+            .expect("cannot access variable name of a negated literal");
+        self.proto.variables[idx].name = name.into();
     }
 
     /// Returns the name of a constraint, empty string if not setted.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `constraint` does not refer to a valid constraint index in
+    /// this builder.
     ///
     /// # Example
     ///
@@ -237,11 +296,17 @@ impl CpModelBuilder {
     /// model.set_constraint_name(constraint, "or");
     /// assert_eq!("or", model.constraint_name(constraint));
     /// ```
+    #[track_caller]
     pub fn constraint_name(&self, constraint: Constraint) -> &str {
         &self.proto.constraints[constraint.0].name
     }
 
     /// Sets the name of a constraint.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `constraint` does not refer to a valid constraint index in
+    /// this builder.
     ///
     /// # Example
     ///
@@ -253,6 +318,7 @@ impl CpModelBuilder {
     /// model.set_constraint_name(constraint, "or");
     /// assert_eq!("or", model.constraint_name(constraint));
     /// ```
+    #[track_caller]
     pub fn set_constraint_name(&mut self, constraint: impl Into<usize>, name: &str) {
         self.proto.constraints[constraint.into()].name = name.into();
     }
@@ -678,24 +744,76 @@ impl CpModelBuilder {
         Constraint(index)
     }
 
-    fn add_cst_enforcement(&mut self, cst: Constraint, enforcements: impl IntoIterator<Item = usize>) -> Constraint {
-        // TODO(MathuxNY-73): Converting from usize to i32 may be problematic. Let us add some Result.
-        self.proto.constraints[cst.0].enforcement_literal =
-            enforcements.into_iter().map(|i| i as i32).collect();
-        cst
+    /// Makes `constraint` active only when all `literals` evaluate to `true`
+    /// (half-reification: `lit_1 ∧ ... ∧ lit_k => constraint`).
+    ///
+    /// Calling this method multiple times on the same constraint appends to its
+    /// `enforcement_literal` list (forming a conjunction). Negated literals (`!b`)
+    /// are supported. Passing an empty iterator is a no-op.
+    ///
+    /// Note: OR-Tools rejects enforcement literals on unsupported constraint
+    /// types (or invalid/non-boolean literals) with
+    /// [`proto::CpSolverStatus::ModelInvalid`]. Call
+    /// [`Self::validate_cp_model`] to verify after adding enforcement
+    /// literals.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `constraint` does not refer to a valid constraint index in
+    /// this builder (for example, if it came from a different
+    /// [`CpModelBuilder`] or `proto.constraints` was truncated via
+    /// [`Self::proto_mut`]).
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// # use cp_sat::builder::CpModelBuilder;
+    /// # use cp_sat::proto::CpSolverStatus;
+    /// let mut model = CpModelBuilder::default();
+    /// let x = model.new_int_var([(0, 20)]);
+    /// let a = model.new_bool_var();
+    /// let c = model.add_ge(x, 10);
+    /// model.only_enforce_if(c, [a]);
+    /// model.add_and([a]);
+    /// model.minimize(x);
+    /// let response = model.solve();
+    /// assert_eq!(response.status(), CpSolverStatus::Optimal);
+    /// assert_eq!(x.solution_value(&response), 10);
+    /// ```
+    #[track_caller]
+    pub fn only_enforce_if(
+        &mut self,
+        constraint: Constraint,
+        literals: impl IntoIterator<Item = BoolVar>,
+    ) -> Constraint {
+        self.proto.constraints[constraint.0]
+            .enforcement_literal
+            .extend(literals.into_iter().map(|lit| lit.0));
+        constraint
     }
 
     fn index_from_constant(&mut self, value: i64) -> usize {
-        if !self.constant_to_index.contains_key(&value) {
-            let int_var = self.new_int_var([(value, value)]);
-            self.constant_to_index.insert(value, int_var.0 as usize);
+        if let Some(&idx) = self.constant_to_index.get(&value) {
+            if self
+                .proto
+                .variables
+                .get(idx)
+                .is_some_and(|v| v.domain == [value, value])
+            {
+                return idx;
+            }
         }
-        self.constant_to_index[&value]
+        let int_var = self.new_int_var([(value, value)]);
+        let idx = int_var.0 as usize;
+        self.constant_to_index.insert(value, idx);
+        idx
     }
 
     /// Access the True Constant.
     pub fn true_var(&mut self) -> BoolVar {
-        BoolVar(self.index_from_constant(1) as i32)
+        let idx = i32::try_from(self.index_from_constant(1))
+            .expect("CP-SAT variable index exceeds i32::MAX");
+        BoolVar(idx)
     }
 
     /// Add a solution hint.
@@ -748,6 +866,97 @@ impl CpModelBuilder {
     /// ```
     pub fn del_hints(&mut self) {
         self.proto.solution_hint = None;
+    }
+
+    /// Adds a single assumption literal to the model.
+    ///
+    /// The solver assumes all added literals are `true`. If the model is
+    /// [`proto::CpSolverStatus::Infeasible`], CP-SAT populates
+    /// [`proto::CpSolverResponse::sufficient_assumptions_for_infeasibility`]
+    /// (extractable as [`BoolVar`] handles via [`sufficient_assumptions`]) with a
+    /// subset of assumption literals sufficient to explain the conflict.
+    ///
+    /// Note: OR-Tools only attempts to reduce the returned UNSAT core in
+    /// single-threaded mode ([`proto::SatParameters::num_workers`] set to
+    /// `Some(1)`) when the model has no objective; otherwise it returns all
+    /// assumptions. Even then, the returned subset is not guaranteed to be
+    /// irreducible (minimal).
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// # use cp_sat::builder::{sufficient_assumptions, CpModelBuilder};
+    /// # use cp_sat::proto::{CpSolverStatus, SatParameters};
+    /// let mut model = CpModelBuilder::default();
+    /// let x = model.new_bool_var();
+    /// model.add_assumption(x);
+    /// model.add_assumption(!x);
+    /// let params = SatParameters {
+    ///     num_workers: Some(1),
+    ///     ..Default::default()
+    /// };
+    /// let response = model.solve_with_parameters(&params);
+    /// assert_eq!(response.status(), CpSolverStatus::Infeasible);
+    /// assert!(!sufficient_assumptions(&response).is_empty());
+    /// ```
+    #[inline]
+    pub fn add_assumption(&mut self, literal: BoolVar) {
+        self.proto.assumptions.push(literal.0);
+    }
+
+    /// Adds multiple assumption literals to the model.
+    ///
+    /// See [`Self::add_assumption`] and [`sufficient_assumptions`] for details on
+    /// UNSAT core extraction.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// # use cp_sat::builder::{sufficient_assumptions, CpModelBuilder};
+    /// # use cp_sat::proto::{CpSolverStatus, SatParameters};
+    /// let mut model = CpModelBuilder::default();
+    /// let x = model.new_int_var([(0, 10)]);
+    /// let y = model.new_int_var([(0, 10)]);
+    /// let a = model.new_bool_var();
+    /// let b = model.new_bool_var();
+    /// let c1 = model.add_gt(x, y);
+    /// model.only_enforce_if(c1, [a]);
+    /// let c2 = model.add_gt(y, x);
+    /// model.only_enforce_if(c2, [b]);
+    /// model.add_assumptions([a, b]);
+    /// let params = SatParameters {
+    ///     num_workers: Some(1),
+    ///     ..Default::default()
+    /// };
+    /// let response = model.solve_with_parameters(&params);
+    /// assert_eq!(response.status(), CpSolverStatus::Infeasible);
+    /// let core = sufficient_assumptions(&response);
+    /// assert!(core.contains(&a));
+    /// assert!(core.contains(&b));
+    /// ```
+    pub fn add_assumptions(&mut self, literals: impl IntoIterator<Item = BoolVar>) {
+        self.proto
+            .assumptions
+            .extend(literals.into_iter().map(|lit| lit.0));
+    }
+
+    /// Removes all assumption literals from the model.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// # use cp_sat::builder::CpModelBuilder;
+    /// # use cp_sat::proto::CpSolverStatus;
+    /// let mut model = CpModelBuilder::default();
+    /// let x = model.new_bool_var();
+    /// model.add_assumptions([x, !x]);
+    /// assert_eq!(model.solve().status(), CpSolverStatus::Infeasible);
+    /// model.clear_assumptions();
+    /// assert_eq!(model.solve().status(), CpSolverStatus::Optimal);
+    /// ```
+    #[inline]
+    pub fn clear_assumptions(&mut self) {
+        self.proto.assumptions.clear();
     }
 
     /// Sets the minimization objective.
@@ -809,6 +1018,9 @@ impl CpModelBuilder {
 
     /// Returns some statistics on the model.
     ///
+    /// If the model fails validation, returns a string prefixed with
+    /// `"Invalid model: "`.
+    ///
     /// # Example
     ///
     /// ```
@@ -825,6 +1037,9 @@ impl CpModelBuilder {
     /// described in the proto comments. Returns an empty string if it is
     /// the case, otherwise fails at the first error and returns a
     /// human-readable description of the issue.
+    ///
+    /// Note: parameter-dependent checks (such as `floating_point_objective`
+    /// bounds) are validated at solve time rather than by this method.
     ///
     /// # Example
     ///
@@ -943,23 +1158,85 @@ pub fn print_solver_stats(response: &proto::CpSolverResponse, has_objective: boo
     result
 }
 
+/// Extracts the conflicting assumption literals from an infeasible
+/// [`proto::CpSolverResponse`] as [`BoolVar`] handles (preserving negation).
+///
+/// The order of the returned literals is unspecified; prefer collecting into a
+/// [`std::collections::HashSet`] or using membership checks. Returns an empty
+/// vector when the response status is not [`proto::CpSolverStatus::Infeasible`],
+/// when no assumptions were present, or when the model is unconditionally
+/// infeasible (without using any assumptions).
+///
+/// # Example
+///
+/// ```
+/// # use cp_sat::builder::{sufficient_assumptions, CpModelBuilder};
+/// # use cp_sat::proto::{CpSolverStatus, SatParameters};
+/// let mut model = CpModelBuilder::default();
+/// let a = model.new_bool_var();
+/// model.add_and([!a]);
+/// model.add_assumption(a);
+/// let params = SatParameters {
+///     num_workers: Some(1),
+///     ..Default::default()
+/// };
+/// let response = model.solve_with_parameters(&params);
+/// assert_eq!(response.status(), CpSolverStatus::Infeasible);
+/// assert_eq!(sufficient_assumptions(&response), vec![a]);
+/// ```
+#[must_use]
+pub fn sufficient_assumptions(response: &proto::CpSolverResponse) -> Vec<BoolVar> {
+    response
+        .sufficient_assumptions_for_infeasibility
+        .iter()
+        .copied()
+        .map(BoolVar)
+        .collect()
+}
+
 /// Interval variable identifier.
-#[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IntervalVar(i32);
 
-impl Into<usize> for IntervalVar {
-    fn into(self) -> usize {
-        self.0 as usize
+impl IntervalVar {
+    /// Returns the raw CP-SAT interval constraint index matching scheduling
+    /// protobuf fields such as [`proto::NoOverlapConstraintProto::intervals`].
+    ///
+    /// Use `usize::from(interval)` to index into
+    /// [`proto::CpModelProto::constraints`].
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// # use cp_sat::builder::CpModelBuilder;
+    /// let mut model = CpModelBuilder::default();
+    /// let start = model.new_int_var([(0, 10)]);
+    /// let interval = model.new_fixed_size_interval_var(start, 5);
+    /// assert!(interval.index() >= 0);
+    /// ```
+    #[must_use]
+    #[inline]
+    pub const fn index(self) -> i32 {
+        self.0
+    }
+}
+
+impl From<IntervalVar> for usize {
+    #[inline]
+    fn from(value: IntervalVar) -> Self {
+        value.0 as usize
     }
 }
 
 impl From<usize> for IntervalVar {
+    #[track_caller]
     fn from(value: usize) -> Self {
-        IntervalVar(value as i32)
+        IntervalVar(i32::try_from(value).expect("IntervalVar index exceeds i32::MAX"))
     }
 }
 
 impl From<Constraint> for IntervalVar {
+    #[track_caller]
     fn from(value: Constraint) -> Self {
         IntervalVar::from(value.0)
     }
@@ -970,10 +1247,50 @@ impl From<Constraint> for IntervalVar {
 pub struct BoolVar(i32);
 
 impl BoolVar {
+    /// Returns the raw CP-SAT literal index (non-negative for positive
+    /// literals, `-idx - 1` for negated literals).
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// # use cp_sat::builder::CpModelBuilder;
+    /// let mut model = CpModelBuilder::default();
+    /// let b = model.new_bool_var();
+    /// assert!(b.index() >= 0);
+    /// assert_eq!((!b).index(), -b.index() - 1);
+    /// ```
+    #[must_use]
+    #[inline]
+    pub const fn index(self) -> i32 {
+        self.0
+    }
+
+    /// Returns `true` if this handle represents a negated literal (e.g. `!b`).
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// # use cp_sat::builder::CpModelBuilder;
+    /// let mut model = CpModelBuilder::default();
+    /// let b = model.new_bool_var();
+    /// assert!(!b.is_negated());
+    /// assert!((!b).is_negated());
+    /// ```
+    #[must_use]
+    #[inline]
+    pub const fn is_negated(self) -> bool {
+        self.0 < 0
+    }
+
     /// Gets the solution value of the variable from a solution.
     ///
     /// The solution must come from the same model as the variable,
     /// and a solution must be present in the response.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `response.solution` does not contain an entry for this
+    /// variable's index.
     ///
     /// # Example
     ///
@@ -1000,8 +1317,9 @@ impl BoolVar {
 
 impl std::ops::Not for BoolVar {
     type Output = Self;
+    #[inline]
     fn not(self) -> Self {
-        Self(-self.0 - 1)
+        Self(!self.0)
     }
 }
 impl std::fmt::Debug for BoolVar {
@@ -1024,10 +1342,39 @@ impl From<BoolVar> for IntVar {
 }
 
 impl IntVar {
+    /// Returns the raw CP-SAT variable/literal index.
+    ///
+    /// Warning: an `IntVar` obtained from `IntVar::from(!bool_var)` stores a
+    /// negative literal index (`-idx - 1`). In raw protobuf fields edited via
+    /// [`CpModelBuilder::proto_mut`] (such as
+    /// [`proto::LinearConstraintProto::vars`],
+    /// [`proto::LinearExpressionProto::vars`], or
+    /// [`proto::CpObjectiveProto::vars`]), OR-Tools interprets negative indices
+    /// as arithmetic negation (`-var`), not boolean negation (`1 - var`).
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// # use cp_sat::builder::CpModelBuilder;
+    /// let mut model = CpModelBuilder::default();
+    /// let x = model.new_int_var([(0, 10)]);
+    /// assert!(x.index() >= 0);
+    /// ```
+    #[must_use]
+    #[inline]
+    pub const fn index(self) -> i32 {
+        self.0
+    }
+
     /// Gets the solution value of the variable from a solution.
     ///
     /// The solution must come from the same model as the variable,
     /// and a solution must be present in the response.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `response.solution` does not contain an entry for this
+    /// variable's index or if negating a literal's value overflows `i64`.
     ///
     /// # Example
     ///
@@ -1044,7 +1391,9 @@ impl IntVar {
     #[track_caller]
     pub fn solution_value(self, response: &proto::CpSolverResponse) -> i64 {
         if self.0 < 0 {
-            1 - self.not().solution_value(response)
+            1_i64
+                .checked_sub(self.not().solution_value(response))
+                .expect("integer overflow negating IntVar solution value")
         } else {
             response.solution[self.0 as usize]
         }
@@ -1058,9 +1407,29 @@ impl IntVar {
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Constraint(usize);
 
-impl Into<usize> for Constraint {
-    fn into(self) -> usize {
+impl Constraint {
+    /// Returns the constraint index in [`proto::CpModelProto::constraints`].
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// # use cp_sat::builder::CpModelBuilder;
+    /// let mut model = CpModelBuilder::default();
+    /// let x = model.new_int_var([(0, 10)]);
+    /// let c = model.add_ge(x, 5);
+    /// assert!(c.index() < model.proto().constraints.len());
+    /// ```
+    #[must_use]
+    #[inline]
+    pub const fn index(self) -> usize {
         self.0
+    }
+}
+
+impl From<Constraint> for usize {
+    #[inline]
+    fn from(value: Constraint) -> Self {
+        value.0
     }
 }
 

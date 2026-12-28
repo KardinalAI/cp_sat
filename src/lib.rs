@@ -45,7 +45,7 @@
 //! }
 //! ```
 
-#![deny(missing_docs)]
+#![deny(missing_docs, unsafe_code)]
 
 /// Model builder for ergonomic and efficient model creation.
 pub mod builder;

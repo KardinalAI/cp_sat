@@ -1,7 +1,3 @@
-// Disallow handwritten `unsafe` blocks in this module; only the `#[cxx::bridge]`
-// macro expansion below is permitted to emit generated `extern "C"` shims.
-#![deny(unsafe_code)]
-
 use crate::proto;
 use prost::Message;
 use std::any::Any;
@@ -130,7 +126,12 @@ impl<'a> ObserverContext<'a> {
         let response = match proto::CpSolverResponse::decode(response_bytes) {
             Ok(resp) => resp,
             Err(err) => {
-                log::error!("Encountered error when decoding proto message: {err}");
+                // Guard against a custom `log::Log` panicking across `extern "Rust"`.
+                if let Err(payload) = panic::catch_unwind(AssertUnwindSafe(|| {
+                    log::error!("Encountered error when decoding proto message: {err}");
+                })) {
+                    guard.panic_payload = Some(payload);
+                }
                 return false;
             }
         };
@@ -221,6 +222,9 @@ pub fn solve_with_parameters(
 
 /// Returns a string with some statistics on the given
 /// [CpModelProto][crate::proto::CpModelProto].
+///
+/// If the model fails validation, returns a string prefixed with
+/// `"Invalid model: "` instead of calling into OR-Tools' stats formatter.
 pub fn cp_model_stats(model: &proto::CpModelProto) -> String {
     let model_buf = model.encode_to_vec();
     bridge::cp_sat_model_stats(&model_buf).expect("CP-SAT cp_model_stats failed")
@@ -249,6 +253,9 @@ pub fn validate_cp_model(model: &proto::CpModelProto) -> String {
 /// Verifies that the given variable assignment is a feasible solution
 /// of the given model. The values vector should be in one to one
 /// correspondence with the model.variables() list of variables.
+///
+/// Returns `false` if `model` fails validation or if `solution.len()` does not
+/// match `model.variables.len()`.
 ///
 /// # Example
 ///
