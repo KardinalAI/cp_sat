@@ -1,0 +1,379 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  ORTOOLS_TAG: "v9.15"
+  ORTOOLS_ARCHIVE: "or-tools_amd64_ubuntu-24.04_cpp_v9.15.6755.tar.gz"
+  ORTOOLS_SHA256: "6f389320672cee00b78aacefb2bde33fef0bb988c3b2735573b9fffd1047fbda"
+  ORTOOLS_SHA256_SHORT: "6f389320672c"
+
+jobs:
+  lint-and-docs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Show Rust toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup show active-toolchain
+          rustc -vV
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: lint-and-docs
+          env-vars: "CARGO CC CFLAGS CXX CMAKE RUST DOCS_RS"
+          save-if: ${{ github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main' }}
+
+      - name: Check formatting
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo fmt --all -- --check
+
+      - name: Install protobuf-compiler
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends protobuf-compiler
+
+      - name: Check docs.rs build
+        shell: bash
+        run: |
+          set -euo pipefail
+          DOCS_RS=1 cargo check --locked --no-default-features
+
+      - name: Build docs.rs documentation
+        shell: bash
+        run: |
+          set -euo pipefail
+          DOCS_RS=1 RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps --no-default-features
+
+      - name: Check default build-dependency isolation
+        shell: bash
+        run: |
+          set -euo pipefail
+          TREE_OUT="$(cargo tree --locked -e build --prefix none)"
+          if grep -Eq '^ureq v' <<<"$TREE_OUT"; then
+            echo "::error::ureq unexpectedly present in default build-dependencies"
+            exit 1
+          fi
+
+      - name: Check Cargo.toml and MODULE.bazel version sync
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib
+          import re
+          import sys
+          import tomllib
+
+          cargo_ver = tomllib.loads(pathlib.Path("Cargo.toml").read_text())["package"]["version"]
+          module_text = pathlib.Path("MODULE.bazel").read_text()
+          match = re.search(r'\bmodule\s*\([^)]*\bversion\s*=\s*"([^"]+)"', module_text, re.DOTALL)
+          if not match:
+              print("::error::Could not find module version in MODULE.bazel", file=sys.stderr)
+              sys.exit(1)
+          bazel_ver = match.group(1)
+          if cargo_ver != bazel_ver:
+              print(
+                  f"::error::Version mismatch: Cargo.toml={cargo_ver} MODULE.bazel={bazel_ver}",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+          print(f"Version sync OK: {cargo_ver}")
+          PY
+
+  deny:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run cargo-deny
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          command: check
+          # `[graph] all-features = true` is configured in deny.toml.
+          arguments: --locked
+
+  rust-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Show Rust toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup show active-toolchain
+          rustc -vV
+
+      - name: Cache Linux OR-Tools SDK
+        id: ortools-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/cp_sat/ortools/v9.15-linux-x86_64
+          key: ortools-sdk-linux-x86_64-v9.15.6755-${{ env.ORTOOLS_SHA256_SHORT }}
+
+      - name: Download and verify Linux OR-Tools SDK
+        if: steps.ortools-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          ORTOOLS_DIR="$HOME/.cache/cp_sat/ortools/v9.15-linux-x86_64"
+          ARCHIVE="$RUNNER_TEMP/$ORTOOLS_ARCHIVE"
+          mkdir -p "$ORTOOLS_DIR"
+          curl --fail --show-error --location --retry 3 --retry-delay 2 \
+            -o "$ARCHIVE" \
+            "https://github.com/google/or-tools/releases/download/${ORTOOLS_TAG}/${ORTOOLS_ARCHIVE}"
+          echo "${ORTOOLS_SHA256}  ${ARCHIVE}" | sha256sum -c -
+          tar -xzf "$ARCHIVE" -C "$ORTOOLS_DIR" --strip-components=1
+          rm -f "$ARCHIVE"
+
+      - name: Export ORTOOLS_PREFIX
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "ORTOOLS_PREFIX=$HOME/.cache/cp_sat/ortools/v9.15-linux-x86_64" >> "$GITHUB_ENV"
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: rust-linux-ortools-9.15
+          env-vars: "CARGO CC CFLAGS CXX CMAKE RUST ORTOOLS DOCS_RS"
+          save-if: ${{ github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main' }}
+
+      - name: Clippy (default features)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Clippy (download-ortools)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo clippy --locked --all-targets --features download-ortools -- -D warnings
+
+      - name: Test (debug)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked --all-targets
+
+      - name: Test (doctests)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked --doc
+
+      - name: Test (release)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked --release --all-targets
+
+      - name: Lightweight ELF diagnostic
+        shell: bash
+        run: |
+          set -euo pipefail
+          ldd "$ORTOOLS_PREFIX/bin/protoc" || true
+          readelf -d "$ORTOOLS_PREFIX/bin/protoc" "$ORTOOLS_PREFIX/lib/libortools.so" "$ORTOOLS_PREFIX/lib/libutf8_validity.so" 2>/dev/null | grep -E 'File:|NEEDED|RPATH|RUNPATH' || true
+          ldd target/debug/cp_sat || true
+
+      - name: Package crate
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo package --locked
+
+  rust-linux-stable:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    continue-on-error: true
+    env:
+      RUSTUP_TOOLCHAIN: stable
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install stable Rust toolchain
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+          components: clippy
+
+      - name: Show Rust toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup show active-toolchain
+          rustc -vV
+
+      - name: Cache Linux OR-Tools SDK
+        id: ortools-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/cp_sat/ortools/v9.15-linux-x86_64
+          key: ortools-sdk-linux-x86_64-v9.15.6755-${{ env.ORTOOLS_SHA256_SHORT }}
+
+      - name: Download and verify Linux OR-Tools SDK
+        if: steps.ortools-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          ORTOOLS_DIR="$HOME/.cache/cp_sat/ortools/v9.15-linux-x86_64"
+          ARCHIVE="$RUNNER_TEMP/$ORTOOLS_ARCHIVE"
+          mkdir -p "$ORTOOLS_DIR"
+          curl --fail --show-error --location --retry 3 --retry-delay 2 \
+            -o "$ARCHIVE" \
+            "https://github.com/google/or-tools/releases/download/${ORTOOLS_TAG}/${ORTOOLS_ARCHIVE}"
+          echo "${ORTOOLS_SHA256}  ${ARCHIVE}" | sha256sum -c -
+          tar -xzf "$ARCHIVE" -C "$ORTOOLS_DIR" --strip-components=1
+          rm -f "$ARCHIVE"
+
+      - name: Export ORTOOLS_PREFIX
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "ORTOOLS_PREFIX=$HOME/.cache/cp_sat/ortools/v9.15-linux-x86_64" >> "$GITHUB_ENV"
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: rust-linux-stable-ortools-9.15
+          env-vars: "CARGO CC CFLAGS CXX CMAKE RUST ORTOOLS DOCS_RS"
+          save-if: ${{ github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main' }}
+
+      - name: Clippy
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Test (debug)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked --all-targets
+
+      - name: Test (release)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked --release --all-targets
+
+  rust-macos:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Show Rust toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup show active-toolchain
+          rustc -vV
+
+      - name: Cache macOS OR-Tools SDK
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/Library/Caches/cp_sat/ortools/v9.15-macos-aarch64-de0400a45939
+          key: ortools-sdk-macos-arm64-v9.15-de0400a45939
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: rust-macos-ortools-9.15
+          env-vars: "CARGO CC CFLAGS CXX CMAKE RUST ORTOOLS DOCS_RS"
+          save-if: ${{ github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main' }}
+
+      - name: Clippy (download-ortools)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo clippy --locked --all-targets --features download-ortools -- -D warnings
+
+      - name: Test (debug, download-ortools)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked --all-targets --features download-ortools
+
+      - name: Test (doctests, download-ortools)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked --doc --features download-ortools
+
+      - name: Test (release, download-ortools)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked --release --all-targets --features download-ortools
+
+      - name: Test (default features via cached ORTOOLS_PREFIX)
+        shell: bash
+        run: |
+          set -euo pipefail
+          ENTRY="$HOME/Library/Caches/cp_sat/ortools/v9.15-macos-aarch64-de0400a45939"
+          SUBDIR="$(tr -d '\r\n' < "$ENTRY/.complete")"
+          ORTOOLS_PREFIX="$ENTRY/$SUBDIR" cargo test --locked --all-targets
+
+  bazel-macos:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Bazel
+        uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab # 0.19.2
+        with:
+          bazelisk-cache: true
+          repository-cache: true
+          disk-cache: bazel-macos
+          cache-save: ${{ github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main' }}
+
+      - name: Run Bazel tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          bazel test //...

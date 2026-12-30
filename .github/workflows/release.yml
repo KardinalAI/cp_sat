@@ -1,0 +1,403 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+*'
+  # Manual dispatch always runs verification only; publishing and GitHub
+  # Releases are restricted strictly to verified `v*` tag pushes.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  ORTOOLS_TAG: "v9.15"
+  ORTOOLS_ARCHIVE: "or-tools_amd64_ubuntu-24.04_cpp_v9.15.6755.tar.gz"
+  ORTOOLS_SHA256: "6f389320672cee00b78aacefb2bde33fef0bb988c3b2735573b9fffd1047fbda"
+  ORTOOLS_SHA256_SHORT: "6f389320672c"
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Verify Cargo.toml and MODULE.bazel version sync
+        shell: bash
+        run: |
+          set -euo pipefail
+          CARGO_VER="$(python3 - <<'PY'
+          import pathlib
+          import re
+          import sys
+          import tomllib
+
+          cargo_ver = tomllib.loads(pathlib.Path("Cargo.toml").read_text())["package"]["version"]
+          module_text = pathlib.Path("MODULE.bazel").read_text()
+          match = re.search(r'\bmodule\s*\([^)]*\bversion\s*=\s*"([^"]+)"', module_text, re.DOTALL)
+          if not match:
+              print("::error::Could not find module version in MODULE.bazel", file=sys.stderr)
+              sys.exit(1)
+          bazel_ver = match.group(1)
+          if cargo_ver != bazel_ver:
+              print(
+                  f"::error::Version mismatch: Cargo.toml={cargo_ver} MODULE.bazel={bazel_ver}",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+          print(cargo_ver)
+          PY
+          )"
+          echo "CARGO_VER=${CARGO_VER}" >> "$GITHUB_ENV"
+
+      - name: Verify tag matches version and is on default branch
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          if [[ "${TAG_NAME#v}" != "$CARGO_VER" ]]; then
+            echo "::error::Tag ${TAG_NAME} does not match Cargo.toml version ${CARGO_VER}"
+            exit 1
+          fi
+          if ! git rev-parse --verify "origin/${DEFAULT_BRANCH}" >/dev/null 2>&1; then
+            git fetch --no-tags origin "$DEFAULT_BRANCH"
+          fi
+          if ! git merge-base --is-ancestor HEAD "origin/$DEFAULT_BRANCH"; then
+            echo "::error::Tagged commit HEAD is not an ancestor of origin/${DEFAULT_BRANCH}"
+            exit 1
+          fi
+
+      - name: Validate CHANGELOG.md entry
+        shell: bash
+        env:
+          VERSION: ${{ env.CARGO_VER }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          import pathlib
+          import re
+          import sys
+
+          version = os.environ["VERSION"]
+          event_name = os.environ["EVENT_NAME"]
+          changelog = pathlib.Path("CHANGELOG.md")
+          if not changelog.exists():
+              print("::warning::CHANGELOG.md not found; GitHub release will use --generate-notes")
+              sys.exit(0)
+
+          lines = changelog.read_text(encoding="utf-8").splitlines()
+          header_re = re.compile(rf"^## \[{re.escape(version)}\](?:\s|$)")
+          in_section = False
+          body_lines = []
+          for line in lines:
+              if in_section:
+                  if line.startswith("## "):
+                      break
+                  body_lines.append(line)
+              elif header_re.match(line):
+                  in_section = True
+
+          if not in_section or not "\n".join(body_lines).strip():
+              msg = f"CHANGELOG.md is missing a non-empty section for ## [{version}]"
+              if event_name == "push":
+                  print(f"::error::{msg}", file=sys.stderr)
+                  sys.exit(1)
+              print(f"::warning::{msg}")
+          else:
+              print(f"CHANGELOG.md entry OK for [{version}]")
+          PY
+
+      - name: Install protobuf-compiler
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends protobuf-compiler
+
+      - name: Show Rust toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup show active-toolchain
+          rustc -vV
+
+      - name: Cache Linux OR-Tools SDK
+        id: ortools-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/cp_sat/ortools/v9.15-linux-x86_64
+          key: ortools-sdk-linux-x86_64-v9.15.6755-${{ env.ORTOOLS_SHA256_SHORT }}
+
+      - name: Download and verify Linux OR-Tools SDK
+        if: steps.ortools-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          ORTOOLS_DIR="$HOME/.cache/cp_sat/ortools/v9.15-linux-x86_64"
+          ARCHIVE="$RUNNER_TEMP/$ORTOOLS_ARCHIVE"
+          mkdir -p "$ORTOOLS_DIR"
+          curl --fail --show-error --location --retry 3 --retry-delay 2 \
+            -o "$ARCHIVE" \
+            "https://github.com/google/or-tools/releases/download/${ORTOOLS_TAG}/${ORTOOLS_ARCHIVE}"
+          echo "${ORTOOLS_SHA256}  ${ARCHIVE}" | sha256sum -c -
+          tar -xzf "$ARCHIVE" -C "$ORTOOLS_DIR" --strip-components=1
+          rm -f "$ARCHIVE"
+
+      - name: Export ORTOOLS_PREFIX
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "ORTOOLS_PREFIX=$HOME/.cache/cp_sat/ortools/v9.15-linux-x86_64" >> "$GITHUB_ENV"
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: rust-linux-ortools-9.15
+          env-vars: "CARGO CC CFLAGS CXX CMAKE RUST ORTOOLS DOCS_RS"
+          save-if: false
+
+      - name: Check formatting
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo fmt --all -- --check
+
+      - name: Clippy (default features)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Clippy (download-ortools)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo clippy --locked --all-targets --features download-ortools -- -D warnings
+
+      - name: Test (debug)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked --all-targets
+
+      - name: Test (release)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked --release --all-targets
+
+      - name: Test (doctests)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked --doc
+
+      - name: Build docs.rs documentation
+        shell: bash
+        run: |
+          set -euo pipefail
+          env -u ORTOOLS_PREFIX DOCS_RS=1 RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps --no-default-features
+
+      - name: List packaged files
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo package --locked --list
+
+      - name: Publish dry-run
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo publish --locked --dry-run
+
+  verify-macos:
+    runs-on: macos-26
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Show Rust toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup show active-toolchain
+          rustc -vV
+
+      - name: Cache macOS OR-Tools SDK
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/Library/Caches/cp_sat/ortools/v9.15-macos-aarch64-de0400a45939
+          key: ortools-sdk-macos-arm64-v9.15-de0400a45939
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: rust-macos-ortools-9.15
+          env-vars: "CARGO CC CFLAGS CXX CMAKE RUST ORTOOLS DOCS_RS"
+          save-if: false
+
+      - name: Test (debug, download-ortools)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked --all-targets --features download-ortools
+
+      - name: Test (release, download-ortools)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked --release --all-targets --features download-ortools
+
+      - name: Set up Bazel
+        uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab # 0.19.2
+        with:
+          bazelisk-cache: true
+          repository-cache: true
+          disk-cache: bazel-macos
+          cache-save: false
+
+      - name: Run Bazel tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          bazel test //...
+
+  publish-crates-io:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    needs: [verify, verify-macos]
+    environment: release
+    permissions:
+      id-token: write
+      contents: read
+    # Note: job-level `if:` reads repository/org variables ONLY (not environment
+    # variables inside `release`), so CRATES_IO_PUBLISH_ENABLED must be set at
+    # the repository (or org) level.
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && vars.CRATES_IO_PUBLISH_ENABLED == 'true'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Show Rust toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup show active-toolchain
+          rustc -vV
+
+      # Always download and verify SHA-256 directly in the OIDC publishing job
+      # rather than executing binaries (protoc) from a mutable cache entry.
+      - name: Download and verify Linux OR-Tools SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          ORTOOLS_DIR="$RUNNER_TEMP/ortools-v9.15-linux-x86_64"
+          ARCHIVE="$RUNNER_TEMP/$ORTOOLS_ARCHIVE"
+          rm -rf "$ORTOOLS_DIR"
+          mkdir -p "$ORTOOLS_DIR"
+          curl --fail --show-error --location --retry 3 --retry-delay 2 \
+            -o "$ARCHIVE" \
+            "https://github.com/google/or-tools/releases/download/${ORTOOLS_TAG}/${ORTOOLS_ARCHIVE}"
+          echo "${ORTOOLS_SHA256}  ${ARCHIVE}" | sha256sum -c -
+          tar -xzf "$ARCHIVE" -C "$ORTOOLS_DIR" --strip-components=1
+          rm -f "$ARCHIVE"
+          echo "ORTOOLS_PREFIX=$ORTOOLS_DIR" >> "$GITHUB_ENV"
+
+      - name: Authenticate with crates.io (Trusted Publishing)
+        id: auth
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+
+      - name: Publish to crates.io
+        shell: bash
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: |
+          set -euo pipefail
+          cargo publish --locked
+
+  github-release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    needs: [verify, verify-macos, publish-crates-io]
+    permissions:
+      contents: write
+    if: always() && needs.verify.result == 'success' && needs.verify-macos.result == 'success' && (needs.publish-crates-io.result == 'success' || needs.publish-crates-io.result == 'skipped') && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Create GitHub Release
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          NOTES_FILE="$RUNNER_TEMP/release-notes.md"
+          rm -f "$NOTES_FILE"
+          python3 - <<'PY'
+          import os
+          import pathlib
+          import re
+
+          tag = os.environ["TAG"]
+          version = tag[1:] if tag.startswith("v") else tag
+          changelog = pathlib.Path("CHANGELOG.md")
+          notes_file = pathlib.Path(os.environ["RUNNER_TEMP"]) / "release-notes.md"
+          if not changelog.exists():
+              raise SystemExit(0)
+
+          lines = changelog.read_text(encoding="utf-8").splitlines()
+          header_re = re.compile(rf"^## \[{re.escape(version)}\](?:\s|$)")
+          in_section = False
+          body_lines = []
+          for line in lines:
+              if in_section:
+                  if line.startswith("## "):
+                      break
+                  body_lines.append(line)
+              elif header_re.match(line):
+                  in_section = True
+
+          content = "\n".join(body_lines).strip()
+          if in_section and content:
+              notes_file.write_text(content + "\n", encoding="utf-8")
+          PY
+
+          ARGS=()
+          if [[ -s "$NOTES_FILE" ]]; then
+            ARGS+=(--notes-file "$NOTES_FILE")
+          else
+            ARGS+=(--generate-notes)
+          fi
+          CORE_TAG="${TAG%%+*}"
+          if [[ "$CORE_TAG" == *-* ]]; then
+            ARGS+=(--prerelease)
+          fi
+          gh release create "$TAG" --title "$TAG" --verify-tag "${ARGS[@]}"

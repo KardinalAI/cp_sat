@@ -1,0 +1,48 @@
+name: OpenSpec
+
+on:
+  push:
+    branches: [master, main]
+    paths:
+      - 'openspec/**'
+      - '.github/workflows/openspec.yml'
+  pull_request:
+    branches: [master, main]
+    paths:
+      - 'openspec/**'
+      - '.github/workflows/openspec.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  validate-specs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+
+      - name: Install OpenSpec CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --global --no-audit --no-fund --ignore-scripts @fission-ai/openspec@2.4.1
+
+      - name: Validate OpenSpec specifications
+        shell: bash
+        run: |
+          set -euo pipefail
+          openspec validate --all --strict --no-interactive
