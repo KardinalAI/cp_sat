@@ -9,7 +9,7 @@ use env_logger::Env;
 fn interval_sample_sat() {
     let mut model_builder = CpModelBuilder::default();
 
-    const HORIZON: i64 = 21;  // 3 weeks.
+    const HORIZON: i64 = 21; // 3 weeks.
     const DOMAIN: [(i64, i64); 1] = [(0, HORIZON)];
 
     // Task 0, duration 2.
@@ -76,8 +76,8 @@ fn nurse_scheduling() {
             for shift in &all_shifts {
                 shifts.insert(
                     (nurse, day, shift),
-                    cp_model.new_bool_var_with_name(
-                        format!("shift_n{}d{}s{}", nurse, day, shift)));
+                    cp_model.new_bool_var_with_name(format!("shift_n{}d{}s{}", nurse, day, shift)),
+                );
             }
         }
     }
@@ -112,7 +112,10 @@ fn nurse_scheduling() {
                 shifts_worked.push(shifts[&(nurse, day, shift)]);
             }
         }
-        cp_model.add_le(min_shifts_per_nurse, LinearExpr::from_iter(shifts_worked.clone()));//map(|v| cp_sat::builder::LinearExpr::from(*v)).sum());
+        cp_model.add_le(
+            min_shifts_per_nurse,
+            LinearExpr::from_iter(shifts_worked.clone()),
+        ); //map(|v| cp_sat::builder::LinearExpr::from(*v)).sum());
         cp_model.add_le(LinearExpr::from_iter(shifts_worked), max_shifts_per_nurse);
     }
 
@@ -123,31 +126,34 @@ fn nurse_scheduling() {
     };
     // let response = cp_model.solve_with_parameters(&params);
     let mut cnt = 0;
-    cp_model.solve_with_observer(|r| {
-        log::info!("Solution {}" , cnt);
-        for d in &all_days {
-            log::info!("Day {}", d);
-            for n in &all_nurses {
-                let mut is_working = false;
-                for s in &all_shifts {
-                    if shifts[&(n, d, s)].solution_value(&r) {
-                        is_working = true;
-                        log::info!("  Nurse {} works shift {}", n, s);
+    cp_model.solve_with_observer(
+        |r| {
+            log::info!("Solution {}", cnt);
+            for d in &all_days {
+                log::info!("Day {}", d);
+                for n in &all_nurses {
+                    let mut is_working = false;
+                    for s in &all_shifts {
+                        if shifts[&(n, d, s)].solution_value(&r) {
+                            is_working = true;
+                            log::info!("  Nurse {} works shift {}", n, s);
+                        }
+                    }
+                    if !is_working {
+                        log::info!("  Nurse {} does not work", n);
                     }
                 }
-                if !is_working {
-                    log::info!("  Nurse {} does not work", n);
-                }
             }
-        }
-        cnt += 1;
-        if cnt >= 5 {
-            log::info!("Stop search after {} solutions.", cnt);
-            false
-        } else {
-            true
-        }
-    }, Some(&params));
+            cnt += 1;
+            if cnt >= 5 {
+                log::info!("Stop search after {} solutions.", cnt);
+                false
+            } else {
+                true
+            }
+        },
+        Some(&params),
+    );
 }
 
 fn nurse_scheduling_with_requests() {
@@ -216,8 +222,8 @@ fn nurse_scheduling_with_requests() {
             for shift in &all_shifts {
                 shifts.insert(
                     (nurse, day, shift),
-                    cp_model.new_bool_var_with_name(
-                        format!("shift_n{}d{}s{}", nurse, day, shift)));
+                    cp_model.new_bool_var_with_name(format!("shift_n{}d{}s{}", nurse, day, shift)),
+                );
             }
         }
     }
@@ -252,7 +258,10 @@ fn nurse_scheduling_with_requests() {
                 shifts_worked.push(shifts[&(nurse, day, shift)]);
             }
         }
-        cp_model.add_le(min_shifts_per_nurse, LinearExpr::from_iter(shifts_worked.clone()));//map(|v| cp_sat::builder::LinearExpr::from(*v)).sum());
+        cp_model.add_le(
+            min_shifts_per_nurse,
+            LinearExpr::from_iter(shifts_worked.clone()),
+        ); //map(|v| cp_sat::builder::LinearExpr::from(*v)).sum());
         cp_model.add_le(LinearExpr::from_iter(shifts_worked), max_shifts_per_nurse);
     }
 
@@ -288,39 +297,50 @@ fn nurse_scheduling_with_requests() {
             }
             log::info!("");
         }
-        log::info!("Number of shift requests met = {} (out of {})", response.objective_value, NUM_NURSES * min_shifts_per_nurse);
+        log::info!(
+            "Number of shift requests met = {} (out of {})",
+            response.objective_value,
+            NUM_NURSES * min_shifts_per_nurse
+        );
     } else {
         log::info!("No optimal solution found !");
     }
 }
 
 fn negate_bounded_span(
-    works: impl IntoIterator<Item = cp_sat::builder::BoolVar>, start: usize, length: usize
+    works: impl IntoIterator<Item = cp_sat::builder::BoolVar>,
+    start: usize,
+    length: usize,
 ) -> Vec<cp_sat::builder::BoolVar> {
-    works.into_iter().enumerate().map(|(pos, var)| {
-        if pos >= start && pos < start + length {
-            !var
-        } else {
-            var
-        }
-    }).collect()
+    works
+        .into_iter()
+        .enumerate()
+        .map(|(pos, var)| {
+            if pos >= start && pos < start + length {
+                !var
+            } else {
+                var
+            }
+        })
+        .collect()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn add_soft_sequence_constraint(
-        model: &mut cp_sat::builder::CpModelBuilder,
-        works: &Vec<BoolVar>,
-        hard_min: i64,
-        soft_min: i64,
-        min_cost: i64,
-        soft_max: i64,
-        hard_max: i64,
-        max_cost: i64,
-        prefix: &str) -> (Vec<BoolVar>, Vec<i64>) {
-    
+    model: &mut cp_sat::builder::CpModelBuilder,
+    works: &[BoolVar],
+    hard_min: i64,
+    soft_min: i64,
+    min_cost: i64,
+    soft_max: i64,
+    hard_max: i64,
+    max_cost: i64,
+    prefix: &str,
+) -> (Vec<BoolVar>, Vec<i64>) {
     // Forbid sequences that are too short.
     for length in 1..(hard_min as usize) {
         for start in 0..(works.len() - length + 1) {
-            model.add_or(negate_bounded_span(works.clone(), start, length));
+            model.add_or(negate_bounded_span(works.to_vec(), start, length));
         }
     }
 
@@ -331,10 +351,10 @@ fn add_soft_sequence_constraint(
     if min_cost > 0 {
         for length in (hard_min as usize)..(soft_min as usize) {
             for start in 0..(works.len() - length + 1) {
-                let mut span = negate_bounded_span(works.clone(), start, length);
+                let mut span = negate_bounded_span(works.to_vec(), start, length);
                 let name = format!("{}: under_span(start={}, length={})", prefix, start, length);
                 let lit = model.new_bool_var_with_name(name);
-                span.push(lit.clone());
+                span.push(lit);
                 model.add_or(span);
                 cost_literals.push(lit);
                 // We filter exactly the sequence with a short length.
@@ -347,10 +367,10 @@ fn add_soft_sequence_constraint(
     if max_cost > 0 {
         for length in ((soft_max + 1) as usize)..((hard_max + 1) as usize) {
             for start in 0..(works.len() - length + 1) {
-                let mut span = negate_bounded_span(works.clone(), start, length);
+                let mut span = negate_bounded_span(works.to_vec(), start, length);
                 let name = format!("{}: over_span(start={}, length={})", prefix, start, length);
                 let lit = model.new_bool_var_with_name(name);
-                span.push(lit.clone());
+                span.push(lit);
                 model.add_or(span);
                 cost_literals.push(lit);
                 // Cost paid is max_cost * excess length.
@@ -360,37 +380,42 @@ fn add_soft_sequence_constraint(
     }
 
     for start in 0..(works.len() - (hard_max as usize)) {
-        model.add_or((&works[start..(start + ((hard_max + 1) as usize))])
-            .iter().cloned().map(|v| !v));
+        model.add_or(
+            works[start..(start + ((hard_max + 1) as usize))]
+                .iter()
+                .cloned()
+                .map(|v| !v),
+        );
     }
     (cost_literals, cost_coefficients)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn add_soft_sum_constraint(
     model: &mut CpModelBuilder,
-    works: &Vec<BoolVar>,
+    works: &[BoolVar],
     hard_min: i64,
     soft_min: i64,
     min_cost: i64,
     soft_max: i64,
     hard_max: i64,
     max_cost: i64,
-    prefix: &str
+    prefix: &str,
 ) -> (Vec<IntVar>, Vec<i64>) {
     let mut cost_variables = Vec::<IntVar>::new();
     let mut cost_coefficients = Vec::<i64>::new();
     let sum_var = model.new_int_var([(hard_min, hard_max)]);
 
     // This adds the hard constraints on the sum.
-    model.add_eq(sum_var.clone(), LinearExpr::from_iter(works.clone()));
+    model.add_eq(sum_var, LinearExpr::from_iter(works.to_vec()));
 
     // Penalize sums below the soft_min target.
     if soft_min > hard_min && min_cost > 0 {
         let delta = model.new_int_var([(-(works.len() as i64), works.len() as i64)]);
-        model.add_eq(delta, - LinearExpr::from(sum_var.clone()) + soft_min);
+        model.add_eq(delta, -LinearExpr::from(sum_var) + soft_min);
         // TODO(user): Compare efficiency with only excess >= soft_min - sum_var.
         let excess = model.new_int_var_with_name([(0, 7)], prefix.to_owned() + ": under_sum");
-        model.add_max_eq(excess.clone(), [(0, delta)]);
+        model.add_max_eq(excess, [(0, delta)]);
         cost_variables.push(excess);
         cost_coefficients.push(min_cost);
     }
@@ -400,7 +425,7 @@ fn add_soft_sum_constraint(
         let delta = model.new_int_var([(-7, 7)]);
         model.add_eq(delta, LinearExpr::from(sum_var) - soft_max);
         let excess = model.new_int_var_with_name([(0, 7)], prefix.to_owned() + ": over_sum");
-        model.add_max_eq(excess.clone(), [(0, delta)]);
+        model.add_max_eq(excess, [(0, delta)]);
         cost_variables.push(excess);
         cost_coefficients.push(max_cost)
     }
@@ -482,13 +507,13 @@ fn solve_shift_scheduling() {
     // daily demands for work shifts (morning, afternon, night) for each day
     // of the week starting on Monday.
     let weekly_cover_demands = [
-        [2i64, 3i64, 1i64],  // Monday
-        [2, 3, 1],  // Tuesday
-        [2, 2, 2],  // Wednesday
-        [2, 3, 1],  // Thursday
-        [2, 2, 2],  // Friday
-        [1, 2, 3],  // Saturday
-        [1, 3, 1],  // Sunday
+        [2i64, 3i64, 1i64], // Monday
+        [2, 3, 1],          // Tuesday
+        [2, 2, 2],          // Wednesday
+        [2, 3, 1],          // Thursday
+        [2, 2, 2],          // Friday
+        [1, 2, 3],          // Saturday
+        [1, 3, 1],          // Sunday
     ];
 
     // Penalty for exceeding the cover constraint per shift type.
@@ -503,8 +528,10 @@ fn solve_shift_scheduling() {
     for e in 0..NUM_EMPLOYEES {
         for s in 0..(num_shifts as i64) {
             for d in 0..num_days {
-                work.insert((e, s, d),
-                    model.new_bool_var_with_name(format!("work{}_{}_{}", e, s, d)));
+                work.insert(
+                    (e, s, d),
+                    model.new_bool_var_with_name(format!("work{}_{}_{}", e, s, d)),
+                );
             }
         }
     }
@@ -519,7 +546,10 @@ fn solve_shift_scheduling() {
     for e in 0..NUM_EMPLOYEES {
         for d in 0..num_days {
             model.add_exactly_one(
-                (0..(num_shifts as i64)).into_iter().map(|s| work[&(e, s, d)]));
+                (0..(num_shifts as i64))
+                    .into_iter()
+                    .map(|s| work[&(e, s, d)]),
+            );
         }
     }
 
@@ -538,19 +568,21 @@ fn solve_shift_scheduling() {
     for ct in shift_constraints {
         let (shift, hard_min, soft_min, min_cost, soft_max, hard_max, max_cost) = ct;
         for e in 0..NUM_EMPLOYEES {
-            let works = (0..num_days).into_iter().map(|d| work[&(e, shift, d)]).collect();
-            let (variables, coeffs) =
-                add_soft_sequence_constraint(
-                    &mut model,
-                    &works,
-                    hard_min,
-                    soft_min,
-                    min_cost,
-                    soft_max,
-                    hard_max,
-                    max_cost,
-            &format!("shift_constraint(employee {}, shift {})", e, shift),
-                );
+            let works = (0..num_days)
+                .into_iter()
+                .map(|d| work[&(e, shift, d)])
+                .collect::<Vec<_>>();
+            let (variables, coeffs) = add_soft_sequence_constraint(
+                &mut model,
+                &works,
+                hard_min,
+                soft_min,
+                min_cost,
+                soft_max,
+                hard_max,
+                max_cost,
+                &format!("shift_constraint(employee {}, shift {})", e, shift),
+            );
             obj_bool_vars.extend(variables);
             obj_bool_coeffs.extend(coeffs);
         }
@@ -561,7 +593,10 @@ fn solve_shift_scheduling() {
         let (shift, hard_min, soft_min, min_cost, soft_max, hard_max, max_cost) = ct;
         for e in 0..NUM_EMPLOYEES {
             for w in 0..NUM_WEEKS {
-                let works = (0..7).into_iter().map(|d| work[&(e, shift, d + w * 7)]).collect();
+                let works = (0..7)
+                    .into_iter()
+                    .map(|d| work[&(e, shift, d + w * 7)])
+                    .collect::<Vec<_>>();
                 let (variables, coeffs) = add_soft_sum_constraint(
                     &mut model,
                     &works,
@@ -571,7 +606,10 @@ fn solve_shift_scheduling() {
                     soft_max,
                     hard_max,
                     max_cost,
-                    &format!("weekly_sum_constraint(employee {}, shift {}, week {})", e, shift, w),
+                    &format!(
+                        "weekly_sum_constraint(employee {}, shift {}, week {})",
+                        e, shift, w
+                    ),
                 );
                 obj_int_vars.extend(variables);
                 obj_int_coeffs.extend(coeffs);
@@ -584,14 +622,15 @@ fn solve_shift_scheduling() {
         for e in 0..NUM_EMPLOYEES {
             for d in 0..(num_days - 1) {
                 let mut transition = vec![
-                    !work[&(e, previous_shift, d)], !work[&(e, next_shift, d + 1)]];
+                    !work[&(e, previous_shift, d)],
+                    !work[&(e, next_shift, d + 1)],
+                ];
                 if cost == 0 {
                     model.add_or(transition);
                 } else {
-                    let trans_var = model.new_bool_var_with_name(
-                        format!("transition (employee={}, day={})", e, d)
-                    );
-                    transition.push(trans_var.clone());
+                    let trans_var = model
+                        .new_bool_var_with_name(format!("transition (employee={}, day={})", e, d));
+                    transition.push(trans_var);
                     model.add_or(transition);
                     obj_bool_vars.push(trans_var);
                     obj_bool_coeffs.push(cost);
@@ -604,7 +643,10 @@ fn solve_shift_scheduling() {
     for s in 1..(num_shifts as i64) {
         for w in 0..NUM_WEEKS {
             for d in 0..7i64 {
-                let works = (0..NUM_EMPLOYEES).into_iter().map(|e| work[&(e, s, w * 7 + d)]).collect::<Vec<_>>();
+                let works = (0..NUM_EMPLOYEES)
+                    .into_iter()
+                    .map(|e| work[&(e, s, w * 7 + d)])
+                    .collect::<Vec<_>>();
                 // Ignore Off shift.
                 let min_demand = weekly_cover_demands[d as usize][(s - 1) as usize];
                 let worked = model.new_int_var([(min_demand, NUM_EMPLOYEES)]);
@@ -612,7 +654,8 @@ fn solve_shift_scheduling() {
                 let over_penalty = excess_cover_penalties[(s - 1) as usize];
                 if over_penalty > 0 {
                     let name = format!("excess_demand(shift={}, week={}, day={})", s, w, d);
-                    let excess = model.new_int_var_with_name([(0, NUM_EMPLOYEES - min_demand)], name);
+                    let excess =
+                        model.new_int_var_with_name([(0, NUM_EMPLOYEES - min_demand)], name);
                     model.add_eq(excess, LinearExpr::from(worked) - min_demand);
                     obj_int_vars.push(excess);
                     obj_int_coeffs.push(over_penalty);
@@ -623,17 +666,33 @@ fn solve_shift_scheduling() {
 
     // Objective
     model.minimize(
-        LinearExpr::from_iter((0..obj_bool_vars.len()).into_iter().map(|i| LinearExpr::from(IntVar::from(obj_bool_vars[i])) * obj_bool_coeffs[i]))
-        + LinearExpr::from_iter((0..obj_int_vars.len()).into_iter().map(|i| LinearExpr::from(obj_int_vars[i]) * obj_int_coeffs[i])));
+        LinearExpr::from_iter(
+            (0..obj_bool_vars.len())
+                .into_iter()
+                .map(|i| LinearExpr::from(IntVar::from(obj_bool_vars[i])) * obj_bool_coeffs[i]),
+        ) + LinearExpr::from_iter(
+            (0..obj_int_vars.len())
+                .into_iter()
+                .map(|i| LinearExpr::from(obj_int_vars[i]) * obj_int_coeffs[i]),
+        ),
+    );
 
     let mut cnt = 0;
     let start = Instant::now();
     // Solve the model.
-    let response = model.solve_with_observer(|r| {
-        log::info!("Solution {}, time={}, objective={}", cnt, start.elapsed().as_millis(), r.objective_value);
-        cnt += 1;
-        true
-    }, None);
+    let response = model.solve_with_observer(
+        |r| {
+            log::info!(
+                "Solution {}, time={}, objective={}",
+                cnt,
+                start.elapsed().as_millis(),
+                r.objective_value
+            );
+            cnt += 1;
+            true
+        },
+        None,
+    );
 
     let status = response.status();
     // Print solution.
@@ -661,7 +720,7 @@ fn solve_shift_scheduling() {
         for (i, var) in obj_bool_vars.iter().enumerate() {
             if var.solution_value(&response) {
                 let penalty = obj_bool_coeffs[i];
-                let name = model.var_name(var.clone());
+                let name = model.var_name(*var);
                 if penalty > 0 {
                     log::info!("  {} violated, penalty={}", name, penalty);
                 } else {
@@ -672,22 +731,24 @@ fn solve_shift_scheduling() {
 
         for (i, var) in obj_int_vars.iter().enumerate() {
             if var.solution_value(&response) > 0 {
-                let name = model.var_name(var.clone());
+                let name = model.var_name(*var);
                 println!(
                     "  {} violated by {}, linear penalty={}",
-                    name, var.solution_value(&response), obj_int_coeffs[i]);
+                    name,
+                    var.solution_value(&response),
+                    obj_int_coeffs[i]
+                );
             }
         }
     }
 
-    println!("");
+    println!();
     println!("Statistics");
     println!("  - status          : {}", response.status().as_str_name());
     println!("  - conflicts       : {}", response.num_conflicts);
     println!("  - branches        : {}", response.num_branches);
     println!("  - wall time       : {} s", response.wall_time);
 }
-
 
 fn main() {
     env_logger::Builder::from_env(Env::default().default_filter_or("info")).init();

@@ -23,9 +23,9 @@ fn presentation_problem() {
     println!("z = {}", z_val);
 
     assert!(x_val != y_val);
-    assert!(0 <= x_val && x_val <= 2);
-    assert!(0 <= y_val && y_val <= 2);
-    assert!(0 <= z_val && z_val <= 2);
+    assert!((0..=2).contains(&x_val));
+    assert!((0..=2).contains(&y_val));
+    assert!((0..=2).contains(&z_val));
 }
 
 #[test]
@@ -68,8 +68,10 @@ fn solve_with_time_limit_sample_sat() {
 
     model.add_ne(x, y);
 
-    let mut params = SatParameters::default();
-    params.max_time_in_seconds = Some(10.);
+    let params = SatParameters {
+        max_time_in_seconds: Some(10.),
+        ..Default::default()
+    };
 
     let response = model.solve_with_parameters(&params);
     println!("{:?}", response);

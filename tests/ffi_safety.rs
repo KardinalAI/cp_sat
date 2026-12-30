@@ -50,7 +50,10 @@ fn observer_stops_stickily_after_returning_false() {
         Some(&params),
     );
 
-    assert_eq!(seen, 3, "observer must not be called again after returning false");
+    assert_eq!(
+        seen, 3,
+        "observer must not be called again after returning false"
+    );
     assert!(matches!(
         response.status(),
         CpSolverStatus::Feasible | CpSolverStatus::Optimal

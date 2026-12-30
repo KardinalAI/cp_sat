@@ -35,10 +35,7 @@ mod bridge {
         include!("cp_sat/src/cp-sat-wrapper.h");
 
         fn cp_sat_solve(model_buf: &[u8]) -> Result<Vec<u8>>;
-        fn cp_sat_solve_with_parameters(
-            model_buf: &[u8],
-            params_buf: &[u8],
-        ) -> Result<Vec<u8>>;
+        fn cp_sat_solve_with_parameters(model_buf: &[u8], params_buf: &[u8]) -> Result<Vec<u8>>;
         fn cp_sat_solve_with_parameters_and_observer(
             model_buf: &[u8],
             has_params: bool,
@@ -46,15 +43,10 @@ mod bridge {
             observer: &ObserverContext<'_>,
         ) -> Result<Vec<u8>>;
         fn cp_sat_model_stats(model_buf: &[u8]) -> Result<String>;
-        fn cp_sat_solver_response_stats(
-            response_buf: &[u8],
-            has_objective: bool,
-        ) -> Result<String>;
+        fn cp_sat_solver_response_stats(response_buf: &[u8], has_objective: bool)
+            -> Result<String>;
         fn cp_sat_validate_model(model_buf: &[u8]) -> Result<String>;
-        fn cp_sat_solution_is_feasible(
-            model_buf: &[u8],
-            solution_buf: &[i64],
-        ) -> Result<bool>;
+        fn cp_sat_solution_is_feasible(model_buf: &[u8], solution_buf: &[i64]) -> Result<bool>;
     }
 }
 
@@ -202,8 +194,7 @@ where
     // Propagate any panic raised inside `observer` before checking the C++ result.
     observer_ctx.resume_if_panicked();
 
-    let response_buf =
-        result.expect("CP-SAT solve_with_parameters_and_observer failed");
+    let response_buf = result.expect("CP-SAT solve_with_parameters_and_observer failed");
     decode_response(&response_buf)
 }
 

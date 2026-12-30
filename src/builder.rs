@@ -166,7 +166,7 @@ impl CpModelBuilder {
         &mut self,
         start: impl Into<LinearExpr>,
         size: impl Into<LinearExpr>,
-        end: impl Into<LinearExpr>
+        end: impl Into<LinearExpr>,
     ) -> IntervalVar {
         let presence = self.true_var();
         self.new_optional_interval(start, size, end, presence)
@@ -177,7 +177,7 @@ impl CpModelBuilder {
     pub fn new_fixed_size_interval_var(
         &mut self,
         start: impl Into<LinearExpr>,
-        size: i64
+        size: i64,
     ) -> IntervalVar {
         let presence = self.true_var();
         self.new_optional_fixed_size_interval(start, size, presence)
@@ -192,23 +192,23 @@ impl CpModelBuilder {
     /// When `presence` evaluates to `false`, the interval is ignored by
     /// scheduling constraints such as [`Self::add_no_overlap`].
     pub fn new_optional_interval(
-            &mut self,
-            start: impl Into<LinearExpr>,
-            size: impl Into<LinearExpr>,
-            end: impl Into<LinearExpr>,
-            presence: BoolVar) -> IntervalVar {
+        &mut self,
+        start: impl Into<LinearExpr>,
+        size: impl Into<LinearExpr>,
+        end: impl Into<LinearExpr>,
+        presence: BoolVar,
+    ) -> IntervalVar {
         let start = start.into();
         let end = end.into();
         let size = size.into();
         let eq_cst = self.add_eq(start.clone() + size.clone(), end.clone());
         self.only_enforce_if(eq_cst, [presence]);
 
-        let interval_cst = self.add_cst(CstEnum::Interval(
-            proto::IntervalConstraintProto {
-                start: Some(start.into()),
-                end: Some(end.into()),
-                size: Some(size.into())
-            }));
+        let interval_cst = self.add_cst(CstEnum::Interval(proto::IntervalConstraintProto {
+            start: Some(start.into()),
+            end: Some(end.into()),
+            size: Some(size.into()),
+        }));
         self.only_enforce_if(interval_cst, [presence]);
         IntervalVar::from(interval_cst)
     }
@@ -216,17 +216,17 @@ impl CpModelBuilder {
     // TODO(MathuxNY-73): Provide an example.
     /// Creates a new optional fixed-size interval variable and returns the [IntervalVar] identifier.
     pub fn new_optional_fixed_size_interval(
-            &mut self,
-            start: impl Into<LinearExpr>,
-            size: i64,
-            presence: BoolVar) -> IntervalVar {
+        &mut self,
+        start: impl Into<LinearExpr>,
+        size: i64,
+        presence: BoolVar,
+    ) -> IntervalVar {
         let start = start.into();
-        let interval_cst = self.add_cst(CstEnum::Interval(
-            proto::IntervalConstraintProto {
-                start: Some(start.clone().into()),
-                end: Some((start + size).into()),
-                size: Some(LinearExpr::from(size).into())
-            }));
+        let interval_cst = self.add_cst(CstEnum::Interval(proto::IntervalConstraintProto {
+            start: Some(start.clone().into()),
+            end: Some((start + size).into()),
+            size: Some(LinearExpr::from(size).into()),
+        }));
         self.only_enforce_if(interval_cst, [presence]);
         IntervalVar::from(interval_cst)
     }
@@ -465,11 +465,14 @@ impl CpModelBuilder {
     /// ```
     pub fn add_all_different(&mut self, vars: impl IntoIterator<Item = IntVar>) -> Constraint {
         self.add_cst(CstEnum::AllDiff(proto::AllDifferentConstraintProto {
-            exprs: vars.into_iter().map(|v| proto::LinearExpressionProto {
-                vars: vec![v.0],
-                coeffs: vec![1],
-                ..proto::LinearExpressionProto::default()
-            }).collect(),
+            exprs: vars
+                .into_iter()
+                .map(|v| proto::LinearExpressionProto {
+                    vars: vec![v.0],
+                    coeffs: vec![1],
+                    ..proto::LinearExpressionProto::default()
+                })
+                .collect(),
         }))
     }
 
@@ -729,10 +732,9 @@ impl CpModelBuilder {
     /// Adds a constraint that force the interval vars to not overlap.
     /// Returns the [Constraint] identifier.
     pub fn add_no_overlap(&mut self, vars: impl IntoIterator<Item = IntervalVar>) -> Constraint {
-        self.add_cst(CstEnum::NoOverlap( proto::NoOverlapConstraintProto {
-            intervals: vars.into_iter().map(|iv| iv.0 as i32).collect(),
-            ..Default::default()
-        } ))
+        self.add_cst(CstEnum::NoOverlap(proto::NoOverlapConstraintProto {
+            intervals: vars.into_iter().map(|iv| iv.0).collect(),
+        }))
     }
 
     fn add_cst(&mut self, cst: CstEnum) -> Constraint {
@@ -1118,9 +1120,13 @@ impl CpModelBuilder {
     /// assert_eq!(solution_cnt, 1);
     /// ```
     pub fn solve_with_observer<F>(
-            &self, observer: F, params: Option<&proto::SatParameters>
+        &self,
+        observer: F,
+        params: Option<&proto::SatParameters>,
     ) -> proto::CpSolverResponse
-    where F: FnMut(proto::CpSolverResponse) -> bool + Send {
+    where
+        F: FnMut(proto::CpSolverResponse) -> bool + Send,
+    {
         ffi::solve_with_parameters_and_observer(self.proto(), observer, params)
     }
 }
@@ -1142,19 +1148,25 @@ pub fn print_solver_stats(response: &proto::CpSolverResponse, has_objective: boo
 
     result.push_str(format!("\nintegers: {}", response.num_integers).as_str());
     result.push_str(format!("\nbooleans: {}", response.num_booleans).as_str());
-    result.push_str(format!( "\nconflicts: {}", response.num_conflicts).as_str());
+    result.push_str(format!("\nconflicts: {}", response.num_conflicts).as_str());
     result.push_str(format!("\nbranches: {}", response.num_branches).as_str());
 
     result.push_str(format!("\npropagations: {}", response.num_binary_propagations).as_str());
-    result.push_str(format!("\ninteger_propagations: {}", response.num_integer_propagations).as_str());
+    result.push_str(
+        format!(
+            "\ninteger_propagations: {}",
+            response.num_integer_propagations
+        )
+        .as_str(),
+    );
 
     result.push_str(format!("\nrestarts: {}", response.num_restarts).as_str());
-    result.push_str(format!( "\nlp_iterations: {}", response.num_lp_iterations).as_str());
-    result.push_str(format!( "\nwalltime: {}", response.wall_time).as_str());
+    result.push_str(format!("\nlp_iterations: {}", response.num_lp_iterations).as_str());
+    result.push_str(format!("\nwalltime: {}", response.wall_time).as_str());
     result.push_str(format!("\nusertime: {}", response.user_time).as_str());
     result.push_str(format!("\ndeterministic_time: {}", response.deterministic_time).as_str());
     result.push_str(format!("\ngap_integral: {}", response.gap_integral).as_str());
-    result.push_str("\n");
+    result.push('\n');
     result
 }
 
