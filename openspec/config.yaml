@@ -1,0 +1,29 @@
+schema: spec-driven
+
+context: |
+  Project: cp_sat — Rust bindings to Google OR-Tools CP-SAT solver.
+  Stack: Rust (edition 2021, MSRV 1.101.0 pinned in rust-toolchain.toml), C++20 FFI bridge via cxx/cxx-build,
+  protobuf codegen via prost-build (prost 0.13.5), dual build system (Cargo + Bazel 9.4.0 via rules_rust).
+  Build script layout: lives in build_script/ (`build = "build_script/main.rs"` in Cargo.toml,
+  `srcs = glob(["build_script/**/*.rs"])` + `crate_root = "build_script/main.rs"` in BUILD).
+  MUST NOT be renamed to `build/`, which collides with Bazel's root `BUILD` file on macOS APFS and Windows NTFS.
+  Feature isolation: `default = []`; automated OR-Tools fetching is strictly opt-in behind `--features download-ortools`
+  using `dep:` optional build-dependencies with pure-Rust decompression (`flate2` `rust_backend`) and `ring` TLS
+  (zero extra build-deps on default, docs.rs, or Bazel builds; no CMake/NASM/zlib build-tool prerequisites).
+  Lockstep invariants:
+  - Cargo.toml dependency/feature edits require syncing Cargo.lock, cargo-bazel.lock.json, and MODULE.bazel.lock
+    (plus the cxxbridge-cmd pin in MODULE.bazel and cxxbridge-bazel.lock.json when cxx/cxx-build versions change).
+  - The download-ortools release catalog (build_script/downloader/catalog.rs) stays in lockstep with extensions.bzl.
+  - Fallback compile definitions in build_script/link.rs stay aligned with defines in ext/ortools.BUILD.
+  Spec layout: nested by domain under openspec/specs/<domain>/<capability>/spec.md (e.g., build-script/*).
+
+rules:
+  specs:
+    - "Describe externally observable behavior (env vars, Cargo `cargo::` directives, exit status, artifacts, error conditions) rather than internal Rust function, struct, or module names."
+    - "Keep every requirement body at or under 500 characters with whole-word uppercase SHALL or MUST, and give every scenario explicit WHEN and THEN steps (and GIVEN when preconditions apply)."
+    - "Enforce modern `cargo::` double-colon directives (never legacy `cargo:`) and non-panicking non-zero exit status + `cargo::error=` failure reporting."
+    - "Preserve explicit target-vs-host separation (`CARGO_CFG_TARGET_*` for target decisions; host OS for cache path and `HOST == TARGET` guarded `protoc` execution)."
+    - "Preserve zero-dependency default, docs.rs, and Bazel build guarantees when specifying optional Cargo feature behaviors."
+    - "Note cross-build-system invariants shared with BUILD (e.g., BAZEL_SKIP_CPP, explicit rpath in rust_doc_test) or extensions.bzl."
+  tasks:
+    - "When build_script/ or Cargo.toml changes, include verification across: `DOCS_RS=1 cargo check --no-default-features`, `cargo clippy --all-targets` (default and `--features download-ortools`), `cargo test` (default and `--features download-ortools`), `bazelisk test //...`, and lockfile sync checks."
