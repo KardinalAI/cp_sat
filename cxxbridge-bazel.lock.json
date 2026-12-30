@@ -1,5 +1,5 @@
 {
-  "checksum": "009a5a2974460a3c92610dc49ce2c175d4e46d339073b5b0caeef9364779f29f",
+  "checksum": "265d59e7db7b2057c7a38b7445e9965074c3543189187278ecb4d4ec9bd2eabe",
   "crates": {
     "anstyle 1.0.15": {
       "common_attrs": {
@@ -109,9 +109,9 @@
           {"id": "clap 4.6.10", "target": "clap"},
           {"id": "codespan-reporting 0.13.1", "target": "codespan_reporting"},
           {"id": "indexmap 2.15.0", "target": "indexmap"},
-          {"id": "proc-macro2 1.0.112", "target": "proc_macro2"},
+          {"id": "proc-macro2 1.0.113", "target": "proc_macro2"},
           {"id": "quote 1.0.47", "target": "quote"},
-          {"id": "syn 3.0.10", "target": "syn"}
+          {"id": "syn 3.0.12", "target": "syn"}
         ],
         "edition": "2024"
       },
@@ -189,7 +189,7 @@
         }
       ]
     },
-    "proc-macro2 1.0.112": {
+    "proc-macro2 1.0.113": {
       "build_script_attrs": {},
       "common_attrs": {
         "crate_features": ["span-locations"],
@@ -202,8 +202,8 @@
       "license": "MIT OR Apache-2.0",
       "repository": {
         "Http": {
-          "sha256": "98498feb02bb59e43915480cf71e8e2f2fa2e787c29705f563aab7b4a7916263",
-          "url": "https://static.crates.io/crates/proc-macro2/1.0.112/download"
+          "sha256": "00f528c9ee4b908f08eb962dc889d0131b4f10de6eecd9e83c18fbaee1bef229",
+          "url": "https://static.crates.io/crates/proc-macro2/1.0.113/download"
         }
       },
       "targets": [
@@ -219,7 +219,7 @@
       "build_script_attrs": {},
       "common_attrs": {
         "deps": [
-          {"id": "proc-macro2 1.0.112", "target": "proc_macro2"}
+          {"id": "proc-macro2 1.0.113", "target": "proc_macro2"}
         ],
         "edition": "2021",
         "extra_deps": [":build_script_build"]
@@ -255,11 +255,11 @@
         }
       ]
     },
-    "syn 3.0.10": {
+    "syn 3.0.12": {
       "common_attrs": {
         "crate_features": ["clone-impls", "full", "parsing", "printing"],
         "deps": [
-          {"id": "proc-macro2 1.0.112", "target": "proc_macro2"},
+          {"id": "proc-macro2 1.0.113", "target": "proc_macro2"},
           {"id": "quote 1.0.47", "target": "quote"},
           {"id": "unicode-ident 1.0.27", "target": "unicode_ident"}
         ],
@@ -268,8 +268,8 @@
       "license": "MIT OR Apache-2.0",
       "repository": {
         "Http": {
-          "sha256": "4ae9ccbea3a7b0b09443036490c8f34a8b1b760fd345e5c0dae0aac718faea79",
-          "url": "https://static.crates.io/crates/syn/3.0.10/download"
+          "sha256": "b72eeaa69e2cd64084ba427a92c2838858189ee7942021345e2e5cedf20f3ae5",
+          "url": "https://static.crates.io/crates/syn/3.0.12/download"
         }
       },
       "targets": [
@@ -412,10 +412,10 @@
   "inputs": {
     "cargo_bazel_version": "0.18.0",
     "cargo_config": "sha256:74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-    "cargo_lock": "sha256:e023dd4247cf84ac634892906446a994b6bdfe02cff2d9683ec4f06fc79077e9",
+    "cargo_lock": "sha256:95530f89ac0fd993acd416f13fbd386d09e2f7458a3ea2f4d492668f4334e6c3",
     "direct_packages": "sha256:9120538c5b08d2222cff2ba6fb40d792dd931b2714840a9a7d93080aaaede253",
     "manifests": "sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
-    "resolution": "sha256:00bbe9b7165e0a43a53d361816afaf39943d0e73b90dd9590ccf8109201ac378",
+    "resolution": "sha256:f21b76904e205c4a381fc823a4f1456fe039049a52c064ceb4a4e70aae96684e",
     "resolver_version": "2",
     "rustc_cfgs": "sha256:956e1dcbff0ede81a69d0ef23db2edbfb34a6cba8cdc0413ba232f34bc1a64f3",
     "rustc_release": "1.100.1",

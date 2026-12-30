@@ -1,5 +1,5 @@
 {
-  "checksum": "dd7e2ab9c7a23e953525366894b82b8a756053e315c8b7dd32011d234b0fd56f",
+  "checksum": "ba91702d7dbdb6c45959adb1de1640c55f527c9ce7ed8f4e5443f981e48c58ce",
   "crates": {
     "aho-corasick 1.1.5": {
       "common_attrs": {
@@ -367,7 +367,7 @@
           {"id": "smallvec 1.16.7", "target": "smallvec"}
         ],
         "edition": "2021",
-        "extra_deps": [":build_script_build"]
+        "extra_deps": [":build_script_main"]
       },
       "license": "Apache-2.0",
       "package_url": "https://github.com/KardinalAI/cp_sat",
@@ -380,7 +380,7 @@
           "Binary": {"crate_name": "cp_sat", "crate_root": "src/main.rs"}
         },
         {
-          "BuildScript": {"crate_name": "build_script_build", "crate_root": "build.rs"}
+          "BuildScript": {"crate_name": "build_script_main", "crate_root": "build_script/main.rs"}
         }
       ]
     },
@@ -2101,10 +2101,10 @@
   "inputs": {
     "cargo_bazel_version": "0.18.0",
     "cargo_config": "sha256:74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-    "cargo_lock": "sha256:0eb0a71365cd1089bffcc0b8b57238a45ec95f9e7465b308465836b1be1e8211",
+    "cargo_lock": "sha256:103135361b64413cce03b444333cd2b751b729caf6b371792956bb13afc252ec",
     "direct_packages": "sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
-    "manifests": "sha256:bc988069269fe6b5171b5835be82e392622451243d1e09e81fc6c290fa4d7507",
-    "resolution": "sha256:4ced4bc8ad58b4d59a652fdb3a0a0ad8056b2474ecadf13038ebae3716491c67",
+    "manifests": "sha256:c17f521258338260f3089263403a32a134fe93d8bcfd028329c7134e6b547479",
+    "resolution": "sha256:a9b0bad493f799181218a66a81658604f1964decec0c0ada1002cace6ebecf32",
     "resolver_version": "2",
     "rustc_cfgs": "sha256:956e1dcbff0ede81a69d0ef23db2edbfb34a6cba8cdc0413ba232f34bc1a64f3",
     "rustc_release": "1.100.1",

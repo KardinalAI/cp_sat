@@ -10,13 +10,21 @@ license = "Apache-2.0"
 keywords = ["constraint", "programming", "CP"]
 categories = ["api-bindings", "mathematics", "science"]
 readme = "README.md"
+build = "build_script/main.rs"
 
 [workspace]
 resolver = "2"
 
 [features]
 default = []
-download-ortools = []
+download-ortools = [
+    "dep:flate2",
+    "dep:rustls",
+    "dep:sha2",
+    "dep:tar",
+    "dep:tempfile",
+    "dep:ureq",
+]
 
 [package.metadata.docs.rs]
 features = []
@@ -35,3 +43,11 @@ cxx-build = "1.0.206"
 prost-build = { version = "0.13.5" }
 prost-types = "0.13.5"
 protoc-gen-prost = "0.4.0"
+
+# Optional build-deps used strictly when `--features download-ortools` is enabled:
+flate2 = { version = "1.2", default-features = false, features = ["rust_backend"], optional = true }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
+sha2 = { version = "0.11", optional = true }
+tar = { version = "0.4.45", default-features = false, optional = true }
+tempfile = { version = "3.27", optional = true }
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "platform-verifier"], optional = true }

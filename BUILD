@@ -12,13 +12,14 @@ package(
 # .proto definitions from @ortools-lib while skipping C++ compilation.
 cargo_build_script(
     name = "proto_build_script",
-    srcs = ["build.rs"],
+    srcs = glob(["build_script/**/*.rs"]),
     build_script_env = {
         "BAZEL_SKIP_CPP": "1",
         "ORTOOLS_CP_MODEL_PROTO": "$(execpath @ortools-lib//:protos/cp_model.proto)",
         "ORTOOLS_SAT_PARAMETERS_PROTO": "$(execpath @ortools-lib//:protos/sat_parameters.proto)",
         "PROTOC": "$(execpath @ortools-lib//:bin/protoc)",
     },
+    crate_root = "build_script/main.rs",
     data = [
         "@ortools-lib//:bin/protoc",
         "@ortools-lib//:protoc_files",
