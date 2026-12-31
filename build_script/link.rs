@@ -82,6 +82,16 @@ fn parse_cmake_compile_definitions(ortools_prefix: &Path) -> Option<Vec<(String,
     }
 }
 
+fn is_debug_ortools_sdk(ortools_prefix: &Path) -> bool {
+    let cmake_dir = ortools_prefix.join("lib/cmake/ortools");
+    cmake_dir.join("ortoolsTargets-debug.cmake").is_file()
+        && !cmake_dir.join("ortoolsTargets-release.cmake").is_file()
+        && !cmake_dir
+            .join("ortoolsTargets-relwithdebinfo.cmake")
+            .is_file()
+        && !cmake_dir.join("ortoolsTargets-minsizerel.cmake").is_file()
+}
+
 pub(crate) fn compile_cpp_and_link(ortools_prefix: &Path) -> BuildResult<()> {
     let ortools_include_dir = ortools_prefix.join("include");
     let ortools_lib_dir = ortools_prefix.join("lib");
@@ -89,14 +99,27 @@ pub(crate) fn compile_cpp_and_link(ortools_prefix: &Path) -> BuildResult<()> {
     let mut build = cxx_build::bridge("src/ffi.rs");
     build.cpp(true).std("c++20");
 
+    let mut defines_ndebug = false;
     if let Some(defs) = parse_cmake_compile_definitions(ortools_prefix) {
         for (key, value) in &defs {
+            if key == "NDEBUG" {
+                defines_ndebug = true;
+            }
             build.define(key, value.as_deref());
         }
     } else {
         for &(key, value) in DEFAULT_COMPILE_DEFINITIONS {
             build.define(key, value);
         }
+    }
+
+    // `ortools/util/time_limit.h` conditionally adds `deterministic_counters_`
+    // under `#ifndef NDEBUG`. Prebuilt OR-Tools Release archives are compiled
+    // with `-DNDEBUG`, whereas `cc-rs` omits it even in Cargo `--release`
+    // builds; omitting `-DNDEBUG` causes `~TimeLimit()` to destroy an
+    // uninitialized `absl::flat_hash_map` (SIGSEGV).
+    if !defines_ndebug && !is_debug_ortools_sdk(ortools_prefix) {
+        build.define("NDEBUG", None);
     }
 
     build.file("src/cp-sat-wrapper.cc");

@@ -54,6 +54,22 @@ On supported non-MSVC toolchains, the build script SHALL pass `<prefix>/include`
 - **WHEN** the build script configures the C++ wrapper compilation
 - **THEN** it passes `-isystem <prefix>/include` rather than a regular `-I` include flag
 
+### Requirement: Release SDK NDEBUG ABI Parity
+
+When compiling `cp_sat_wrapper` against an OR-Tools SDK that is not a debug-only CMake installation (`ortoolsTargets-debug.cmake` absent or a release-mode CMake target file also present), the build script SHALL define `NDEBUG` unless already supplied by CMake compile definitions, matching the release ABI of prebuilt OR-Tools headers such as `TimeLimit`.
+
+#### Scenario: Release or unannotated SDK defines NDEBUG
+
+- **GIVEN** an OR-Tools SDK whose `lib/cmake/ortools/` contains `ortoolsTargets-release.cmake` (or lacks `ortoolsTargets-debug.cmake`) and whose compile definitions omit `NDEBUG`
+- **WHEN** the build script configures the C++ wrapper compilation
+- **THEN** it defines `NDEBUG` for the C++ compilation
+
+#### Scenario: Debug-only CMake SDK omits forced NDEBUG
+
+- **GIVEN** an OR-Tools SDK whose `lib/cmake/ortools/` contains `ortoolsTargets-debug.cmake` and no release-mode target file (`release`, `relwithdebinfo`, or `minsizerel`), and whose compile definitions omit `NDEBUG`
+- **WHEN** the build script configures the C++ wrapper compilation
+- **THEN** it does not force `NDEBUG`
+
 ### Requirement: GNU ld-Safe Link Order and Protobuf/Abseil Layout Adaptation
 
 The build script SHALL emit `cargo::rustc-link-search=native=<prefix>/lib` and `cargo::rustc-link-lib=dylib=ortools` before `protobuf` and Abseil libraries. If `<prefix>/lib/libprotobuf.a` exists (OR-Tools `<= 9.11`), it MUST emit `static=protobuf` and no Abseil libraries; otherwise (OR-Tools `9.12+`), it MUST emit `dylib=protobuf` followed by `dylib=<lib>` for each library in the curated 12-library Abseil link set present as `lib<lib>.dylib` or `lib<lib>.so` in `<prefix>/lib`.

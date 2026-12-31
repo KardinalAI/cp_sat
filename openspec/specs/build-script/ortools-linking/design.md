@@ -37,9 +37,9 @@ In Cargo builds, `build_script/link.rs` runs only when `build-script/orchestrati
   - Hardcoding only 2 Abseil libs (`absl_raw_hash_set`, `absl_raw_logging_internal`): rejected as fragile across compiler flags and OR-Tools versions.
   - Linking every `libabsl_*.dylib`/`.so` in `lib/`: rejected for unnecessary `LC_LOAD_DYLIB` / `DT_NEEDED` bloat.
 
-### 4. `-isystem` header inclusion on non-MSVC compilers
-- **Choice:** Pass `-isystem <prefix>/include` on Clang/GCC instead of `-I`.
-- **Rationale:** Suppresses warnings originating inside third-party OR-Tools, Protobuf, and Abseil headers so downstream builds with `-D warnings` remain clean.
+### 4. `-isystem` header inclusion and release `NDEBUG` ABI parity
+- **Choice:** Pass `-isystem <prefix>/include` on Clang/GCC instead of `-I`, and define `NDEBUG` unless already provided by CMake `INTERFACE_COMPILE_DEFINITIONS` or targeting a debug-only CMake SDK (`is_debug_ortools_sdk()` checks for `ortoolsTargets-debug.cmake` without `release`/`relwithdebinfo`/`minsizerel` target files). In Bazel, `ext/ortools.BUILD` adds `"NDEBUG"` to `defines` on `@ortools-lib//:ortools`.
+- **Rationale:** `-isystem` suppresses warnings originating inside third-party OR-Tools, Protobuf, and Abseil headers so downstream builds with `-D warnings` remain clean. Prebuilt OR-Tools Release archives are compiled with `-DNDEBUG`, whereas neither `cc-rs`/`cxx-build` (even in Cargo `--release`) nor Bazel `fastbuild` defines it by default. Because `ortools/util/time_limit.h` conditionally adds `absl::flat_hash_map<std::string, double> deterministic_counters_` under `#ifndef NDEBUG`, omitting `-DNDEBUG` creates a `TimeLimit` layout mismatch that destroys uninitialized memory in `~TimeLimit()` (`SIGSEGV` on Linux `glibc` and under macOS `MallocScribble=1`).
 
 ### 5. Non-MSVC `-Wl,-rpath` emission and Bazel divergence
 - **Choice:** Emit `cargo::rustc-link-arg=-Wl,-rpath,<prefix>/lib` when `!is_msvc` so this crate's own Cargo binaries and tests run without setting `LD_LIBRARY_PATH`/`DYLD_LIBRARY_PATH`. In Bazel, regular targets rely on `CcInfo` with `LC_ID_DYLIB` soname hardlinks staged by `extensions.bzl` and `ext/ortools.BUILD`, while `cp_sat_doc_test` in `BUILD` passes explicit `-Lnative`, `-lortools`/`-lprotobuf`/`-labsl_*`, and `-Wl,-rpath` flags because `rules_rust`'s `rust_doc_test` omits `CcInfo` dynamic-library flags.

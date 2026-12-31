@@ -38,6 +38,9 @@ cc_library(
         "include/**/*.inc",
     ]),
     defines = [
+        # Match prebuilt Release OR-Tools ABI in Bazel fastbuild (e.g.
+        # `ortools/util/time_limit.h` guards `deterministic_counters_` with `#ifndef NDEBUG`).
+        "NDEBUG",
         "OR_PROTO_DLL=",
         "USE_BOP",
         "USE_CBC",
