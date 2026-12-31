@@ -294,9 +294,9 @@ jobs:
           set -euo pipefail
           cargo test --locked --release --all-targets
 
-  rust-macos:
-    runs-on: macos-26
-    timeout-minutes: 25
+  macos:
+    runs-on: ${{ github.run_attempt == '1' && 'macos-15' || 'macos-26' }}
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -355,21 +355,12 @@ jobs:
           SUBDIR="$(tr -d '\r\n' < "$ENTRY/.complete")"
           ORTOOLS_PREFIX="$ENTRY/$SUBDIR" cargo test --locked --all-targets
 
-  bazel-macos:
-    runs-on: macos-26
-    timeout-minutes: 30
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
       - name: Set up Bazel
         uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab # 0.19.2
         with:
           bazelisk-cache: true
           repository-cache: true
-          disk-cache: bazel-macos
+          disk-cache: ${{ github.run_attempt == '1' && 'bazel-macos-15' || 'bazel-macos-26' }}
           cache-save: ${{ github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main' }}
 
       - name: Run Bazel tests

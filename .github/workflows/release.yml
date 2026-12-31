@@ -228,8 +228,8 @@ jobs:
           cargo publish --locked --dry-run
 
   verify-macos:
-    runs-on: macos-26
-    timeout-minutes: 30
+    runs-on: ${{ github.run_attempt == '1' && 'macos-15' || 'macos-26' }}
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:
@@ -275,7 +275,7 @@ jobs:
         with:
           bazelisk-cache: true
           repository-cache: true
-          disk-cache: bazel-macos
+          disk-cache: ${{ github.run_attempt == '1' && 'bazel-macos-15' || 'bazel-macos-26' }}
           cache-save: false
 
       - name: Run Bazel tests
