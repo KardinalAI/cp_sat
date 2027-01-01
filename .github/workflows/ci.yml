@@ -297,6 +297,10 @@ jobs:
   macos:
     runs-on: ${{ github.run_attempt == '1' && 'macos-15' || 'macos-26' }}
     timeout-minutes: 45
+    # Temporarily non-blocking while GitHub Actions macOS arm64 hosted pools
+    # experience capacity-induced 15-minute acquisition timeouts; `verify-macos`
+    # in release.yml remains blocking for releases.
+    continue-on-error: true
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
